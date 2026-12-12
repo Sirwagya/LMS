@@ -1,10 +1,9 @@
-import { assignmentPath } from "../utils/learningRoutes";
+import { assignmentPath, lecturePath } from "../utils/learningRoutes";
 import { useState } from "react";
 import { lecturesBySubject } from "../data/lmsData";
 import { useLMS } from "../context/useLMS";
 import { useSession } from "./session";
 import { PageHeader, Badge, EmptyState } from "../components/ui/Workspace";
-import { AssignmentSubmission } from "./LearningTools";
 export function AssignmentsScreen() {
   const { allSubjects } = useLMS(),
     { submissions, progress } = useSession(),
@@ -70,22 +69,24 @@ export function AssignmentsScreen() {
                       : "Pending"}
                 </Badge>
               </div>
-              <a
-                className="text-link"
-                href={`#/subjects/${c.code}/lectures/${l.id}`}
-              >
-                Open lecture notes →
-              </a>
-              {a.kind === "coding" ? (
-                <AssignmentSubmission key={a.id} assignment={a} />
-              ) : (
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 <a
-                  className="btn btn-primary mt-4"
+                  className="btn btn-primary"
                   href={`#${assignmentPath(c.code, l.id, a.id)}`}
                 >
-                  Open assignment
+                  {a.kind !== "coding"
+                    ? "Open assignment"
+                    : s?.score
+                      ? `View solution · ${s.score}`
+                      : "Solve coding challenge"}
                 </a>
-              )}
+                <a
+                  className="text-link ml-auto"
+                  href={`#${lecturePath(c.code, l.id)}`}
+                >
+                  Lecture notes <span aria-hidden="true">→</span>
+                </a>
+              </div>
             </article>
           ),
         )
