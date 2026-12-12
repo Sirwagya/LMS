@@ -1,3 +1,4 @@
+import { ResumeScreen } from "./components/screens/ResumeScreen";
 import { SubjectScreen } from "./components/screens/SubjectScreen";
 import { AssignmentDetail } from "./portal/AssignmentDetail";
 import { lecturesBySubject } from "./data/lmsData";
@@ -143,6 +144,8 @@ const AppContent: React.FC = () => {
       case "/transactions":
       case "/fees":
         return <FeesScreen />;
+      case "/resume":
+        return <ResumeScreen />;
       case "/account":
         return <AccountScreen />;
       case "/dashboard":

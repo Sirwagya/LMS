@@ -20,6 +20,7 @@ import { recentContests, lecturesBySubject } from "../../data/lmsData";
 import { PageHeader, SectionHeader, Badge, EmptyState } from "../ui/Workspace";
 
 export interface CodingPlatform {
+  rating?: string;
   id: string;
   name: string;
   handle: string;
@@ -37,7 +38,19 @@ export interface EditableContestResult {
   rank: string;
 }
 
-export interface AccountProfileData {
+const personal = {
+  additionalEmail: "Additional email",
+  mobile: "Mobile number",
+  website: "Website",
+  linkedin: "LinkedIn URL",
+};
+const education = {
+  school: "School",
+  higherSecondary: "Higher secondary school",
+  college: "College / university",
+};
+type Detail = keyof typeof personal | keyof typeof education;
+export interface AccountProfileData extends Partial<Record<Detail, string>> {
   name: string;
   initials: string;
   headline: string;
@@ -187,21 +200,42 @@ export function AccountScreen() {
       enrollmentId: draft.enrollmentId.trim() || DEFAULT_PROFILE.enrollmentId,
     };
     if (cleaned.name.length > 100 || cleaned.platforms.length > 32) {
-      showToast("Use up to 100 characters for your name and up to 32 platforms.");
+      showToast(
+        "Use up to 100 characters for your name and up to 32 platforms.",
+      );
       return;
     }
-    for (const platform of cleaned.platforms) {
+    if (
+      cleaned.additionalEmail &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned.additionalEmail)
+    ) {
+      showToast("Enter a valid additional email address.");
+      return;
+    }
+    for (const platform of [
+      ...cleaned.platforms,
+      { url: cleaned.website },
+      { url: cleaned.linkedin },
+    ]) {
       if (!platform.url) continue;
       try {
         const url = new URL(platform.url);
         const authority = platform.url.split("://", 2)[1]?.split(/[/?#]/, 1)[0];
-        if (!authority || authority.includes("\\") ||
-            new TextEncoder().encode(platform.url).length > 2048 ||
-            !/^https?:\/\//.test(platform.url) || !url.hostname || url.username || url.password) {
+        if (
+          !authority ||
+          authority.includes("\\") ||
+          new TextEncoder().encode(platform.url).length > 2048 ||
+          !/^https?:\/\//.test(platform.url) ||
+          !url.hostname ||
+          url.username ||
+          url.password
+        ) {
           throw new Error("Invalid link");
         }
       } catch {
-        showToast("Profile links must be valid HTTP or HTTPS URLs without credentials.");
+        showToast(
+          "Profile links must be valid HTTP or HTTPS URLs without credentials.",
+        );
         return;
       }
     }
@@ -250,8 +284,13 @@ export function AccountScreen() {
   ) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type) ||
-        file.size === 0 || file.size > 5 * 1024 * 1024) {
+    if (
+      !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(
+        file.type,
+      ) ||
+      file.size === 0 ||
+      file.size > 5 * 1024 * 1024
+    ) {
       showToast("Choose a PNG, JPEG, WebP, or GIF image up to 5 MB.");
       event.target.value = "";
       return;
@@ -313,7 +352,7 @@ export function AccountScreen() {
   return (
     <section className="screen">
       <PageHeader
-        title="Account"
+        title="Career profile"
         description="Your student profile, coding handles, recent work, and workspace preferences."
         actions={
           <div className="inline-actions">
@@ -346,6 +385,9 @@ export function AccountScreen() {
               </>
             ) : (
               <>
+                <a className="btn btn-primary" href="#/resume">
+                  Resume builder
+                </a>
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -591,6 +633,64 @@ export function AccountScreen() {
         </div>
       </div>
 
+      {[personal, education].map((group) => (
+        <section
+          className="panel panel-padding"
+          key={group === personal ? "contact" : "education"}
+        >
+          <SectionHeader
+            title={
+              group === personal ? "Personal details" : "Educational background"
+            }
+          />
+          <div className="account-edit-grid">
+            {Object.entries(group).map(([id, label]) => {
+              const key = id as Detail;
+              const value =
+                typeof activeData[key] === "string" ? activeData[key] : "";
+              const link = key === "website" || key === "linkedin";
+              return isEditing ? (
+                <label className="account-field" key={key}>
+                  <span>{label}</span>
+                  <input
+                    type={
+                      link
+                        ? "url"
+                        : key === "additionalEmail"
+                          ? "email"
+                          : key === "mobile"
+                            ? "tel"
+                            : "text"
+                    }
+                    className="account-input"
+                    maxLength={link ? 2048 : 200}
+                    value={value}
+                    onChange={(e) =>
+                      updateField(key, e.target.value.trimStart())
+                    }
+                  />
+                </label>
+              ) : (
+                <div key={key} className="account-field break-words min-w-0">
+                  <span>{label}</span>
+                  {link && /^https?:\/\//.test(value) ? (
+                    <a
+                      className="text-link"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      href={value}
+                    >
+                      {value}
+                    </a>
+                  ) : (
+                    value || "—"
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ))}
       {/* Coding Profiles */}
       <section>
         <SectionHeader
@@ -610,7 +710,26 @@ export function AccountScreen() {
                 <Plus aria-hidden="true" />
                 <span>Add platform</span>
               </button>
-            ) : undefined
+            ) : (
+              <button
+                className="btn btn-secondary"
+                onClick={async () => {
+                  try {
+                    const snapshot = await api<{ user: typeof user }>(
+                      "/bootstrap",
+                    );
+                    const platforms = snapshot.user.profile.platforms as
+                      CodingPlatform[] | undefined;
+                    if (platforms) setProfile((old) => ({ ...old, platforms }));
+                    showToast("Saved platform details refreshed from the LMS.");
+                  } catch (error) {
+                    showToast((error as Error).message);
+                  }
+                }}
+              >
+                Refresh saved profiles
+              </button>
+            )
           }
         />
 
@@ -664,6 +783,17 @@ export function AccountScreen() {
                 </div>
                 <div className="platform-edit-fields">
                   <label className="account-field">
+                    <span>Rating or rank</span>
+                    <input
+                      className="account-input"
+                      value={p.rating ?? ""}
+                      maxLength={50}
+                      onChange={(event) =>
+                        updatePlatform(p.id, "rating", event.target.value)
+                      }
+                    />
+                  </label>
+                  <label className="account-field">
                     <span>Description</span>
                     <input
                       type="text"
@@ -711,6 +841,7 @@ export function AccountScreen() {
                     <span className="muted font-normal">/ {p.handle}</span>
                   </h3>
                   <p>{p.description}</p>
+                  {p.rating && <Badge>{p.rating}</Badge>}
                 </div>
                 <ArrowUpRight aria-hidden="true" />
               </a>
