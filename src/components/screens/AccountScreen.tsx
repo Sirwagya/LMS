@@ -143,6 +143,7 @@ export function AccountScreen() {
     enrollmentId: `LOCAL-${user.id.slice(0, 8)}`,
   }));
   const [draft, setDraft] = useState<AccountProfileData>(profile);
+  const [fetching, setFetching] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
 
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
@@ -377,6 +378,7 @@ export function AccountScreen() {
                 <button
                   type="button"
                   className="btn btn-primary"
+                  disabled={fetching}
                   onClick={saveChanges}
                 >
                   <Check aria-hidden="true" />
@@ -569,6 +571,7 @@ export function AccountScreen() {
                 <button
                   type="button"
                   className="btn btn-primary"
+                  disabled={fetching}
                   onClick={saveChanges}
                 >
                   <Check aria-hidden="true" />
@@ -793,6 +796,47 @@ export function AccountScreen() {
                       }
                     />
                   </label>
+                  {p.name.trim().toLowerCase() === "codeforces" && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary self-end"
+                      disabled={fetching || !p.handle}
+                      onClick={async () => {
+                        setFetching(true);
+                        try {
+                          const rating = await api<{
+                            rating: number | null;
+                            rank: string;
+                          }>(
+                            "/profile/codeforces?handle=" +
+                              encodeURIComponent(p.handle),
+                          );
+                          setDraft((prev) => ({
+                            ...prev,
+                            platforms: prev.platforms.map((item) =>
+                              item.id === p.id && item.handle === p.handle
+                                ? {
+                                    ...item,
+                                    rating:
+                                      rating.rating == null
+                                        ? "Unrated"
+                                        : [rating.rank, rating.rating]
+                                            .filter(Boolean)
+                                            .join(" · "),
+                                  }
+                                : item,
+                            ),
+                          }));
+                        } catch (e) {
+                          showToast((e as Error).message);
+                        } finally {
+                          setFetching(false);
+                        }
+                      }}
+                    >
+                      {fetching ? "Checking…" : "Fetch Codeforces rating"}
+                    </button>
+                  )}
                   <label className="account-field">
                     <span>Description</span>
                     <input
