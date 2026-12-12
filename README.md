@@ -357,6 +357,10 @@ The desktop app requires macOS and the same local infrastructure as the web app.
 
 Set `LMS_API_URL=https://your-deployment.example.com` to connect the desktop app to a deployed backend instead of the local API; see [Backend deployment](docs/DEPLOYMENT.md).
 
+## Continuous Integration
+
+`.github/workflows/ci.yml` runs on every push and pull request but only builds what changed. A change detector maps touched paths to four jobs: `web` (lint, typecheck, build, pure Node tests), `backend` (Go build, vet, unit and integration tests plus the full-stack Node suite), `desktop` (Rust workspace tests on macOS), and `deploy` (layer-cached Docker image build and compose validation). Docs-only commits skip all builds. Go modules, Rust target directories, npm packages, and Docker layers are cached between runs, so repeated commits rebuild only the parts whose inputs changed.
+
 ## Testing
 
 Create the test database once for PostgreSQL integration tests:
