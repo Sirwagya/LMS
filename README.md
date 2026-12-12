@@ -185,6 +185,27 @@ These are intentionally public local sample accounts. Demo accounts are disabled
 
 The seeded student contains illustrative academic records. A newly registered student starts without attendance, invoices, or results.
 
+## Student walkthrough
+
+Open the student dashboard at `/home`. The same student screens run in the desktop shell and the browser. The browser accepts direct links and the desktop shell uses hash navigation.
+
+| Destination | Browser example | Local navigation |
+| --- | --- | --- |
+| Class list | `/sessions?courseOfferingId=31` | Dashboard → System Design-I |
+| Session | `/sessions/1302?courseOfferingId=31` | System Design-I → Lecture 21 |
+| Practice questions | `/sessions/1212?courseOfferingId=22` | Algorithms → Linked lists → Assignments |
+| Coding editor | `/sessions/1212/ll-merge` | Choose a problem, then use Previous and Next |
+| Payment history | `/fees/transactions` | Fees → Transactions |
+| Career profile | `/profile` | Account → Edit profile |
+| Printable resume | `/profile/resume` | Account → Resume builder |
+| Scores and completion | `/insights/performance` | Insights → Performance |
+
+The three linked-list exercises use the local grader's string-based `solve` contract. Their IDs are `ll-merge`, `ll-odd-even` and `ll-sort`. Custom runs execute the selected input. Submit grades the official cases. Attendance comes from the LMS record. A class without a linked lecture shows schedule information only.
+
+New demo databases include these exercises. For a previously seeded local demo, run the normal seed command to apply migrations. Check that lecture IDs 1212 and 1302 and the practice IDs are unused before applying `backend/internal/seed/walkthrough.sql` in one transaction to that demo database. Refresh the catalog cache afterwards. Do not reset an existing workspace to add exercises.
+
+Profile ratings can be entered manually. **Fetch Codeforces rating** sends the selected public handle to Codeforces when clicked in edit mode. Review the returned rating and save changes. Other platforms use saved values. Use the browser print dialog to export the resume as a PDF.
+
 ## Project Structure
 
 ```text
