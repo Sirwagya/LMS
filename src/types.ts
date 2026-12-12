@@ -60,7 +60,7 @@ export interface Lecture {
   unit: number;
   title: string;
   rawTitle: string;
-  attendance: "Present" | "Awaiting" | "Excused";
+  attendance: "Present" | "Absent" | "Awaiting" | "Excused";
   summary: string;
   slides: string;
   duration?: string;

@@ -1944,7 +1944,7 @@ select.account-input {
 }
 .fee-summary {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 24px;
 }
 .fee-summary .metric {
@@ -3095,3 +3095,136 @@ html[data-platform="macos-tauri"] .desktop-drag-strip {
   z-index: 40;
 }
 
+
+.editor-toolbar, .console-tabs, .coding-screen .inline-actions { flex-wrap: wrap; }
+.coding-screen .question-select { max-width: min(100%, 26rem); }
+.coding-screen [data-expanded="true"] {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  border-radius: 0;
+  max-height: 100dvh;
+  overflow: auto;
+  background: var(--surface);
+  --editor-height: calc(100dvh - 146px);
+}
+body:has(.coding-screen [data-expanded="true"]) { overflow: hidden; }
+
+.resume-layout {
+  display: grid;
+  grid-template-columns: minmax(230px, 1fr) minmax(0, 2fr);
+  gap: 24px;
+  align-items: start;
+}
+.resume-page {
+  background: white;
+  color: #20232a;
+  padding: clamp(24px, 5vw, 64px);
+  aspect-ratio: 210 / 297;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.6;
+  box-shadow: 0 2px 10px #0001;
+}
+.resume-page h1 { font: bold 32px Georgia, serif; }
+.resume-page h2 { color: #503290; border-bottom: 1px solid #d9d3e6; margin: 20px 0 6px; font-size: 17px; break-after: avoid; }
+.resume-page p { white-space: pre-wrap; }
+@media (max-width: 760px) {
+  .resume-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media print {
+  body:has(.resume-page) :is(.top-header,.resume-screen .page-header,.resume-layout > div,.toast,.skip-link) { display: none; }
+  body:has(.resume-page), body:has(.resume-page) :is(.app-shell,.workspace-shell,.workspace-body,main,.resume-screen,.resume-layout,.resume-page) {
+    background: white; display: block; height: auto; min-height: 0; max-width: none; padding: 0; margin: 0; overflow: visible; box-shadow: none; aspect-ratio: auto;
+  }
+}
+
+.insights-nav { position: relative; }
+.insights-nav summary { width: 100%; cursor: pointer; list-style: none; }
+.insights-nav summary::-webkit-details-marker { display: none; }
+.insights-nav > div {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 152px;
+  padding: 6px;
+  z-index: 20;
+  background: var(--canvas);
+  box-shadow: 0 8px 24px #0002;
+}
+.insights-nav a { display: block; padding: 10px 14px; border-radius: 10px; font-size: 13px; }
+.insights-nav a:hover, .insights-nav a:focus-visible { background: var(--surface); }
+.dashboard-screen .dashboard-courses { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 680px) {
+  .dashboard-screen .dashboard-courses { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-screen .semester-select { max-width: 100%; }
+  .header-secondary { flex-direction: column-reverse; align-items: stretch; }
+  .header-tools { justify-content: space-between; flex-wrap: wrap; }
+  .minimal-chart-header, .contest-attempt-row { flex-wrap: wrap; }
+  .contest-attempt-meta { flex-shrink: 1; }
+  .minimal-chart-card { padding: 10px; }
+}
+
+.lecture-views {
+  align-self: flex-start;
+}
+.lecture-views a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 7px 13px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.lecture-views a[aria-current="page"] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.lecture-view > :is(#lecture-video, #lecture-attendance, #lecture-assignments) {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
+
+#lecture-assignments .assignment-row {
+  padding-inline: 12px;
+  border-radius: 10px;
+}
+#lecture-assignments .assignment-row:has(:focus-visible) {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+@media (hover: hover) {
+  #lecture-assignments .assignment-row:hover {
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
+  }
+}
+
+.lecture-coding-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+.lecture-coding-row > div {
+  overflow-wrap: anywhere;
+}
+.lecture-coding-row .btn {
+  text-align: center;
+  white-space: normal;
+}
+@media (max-width: 540px) {
+  .lecture-coding-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 7rem);
+    gap: 6px 12px;
+  }
+  .lecture-coding-row .btn {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    padding-inline: 10px;
+  }
+  .lecture-coding-row .badge {
+    justify-self: start;
+  }
+}

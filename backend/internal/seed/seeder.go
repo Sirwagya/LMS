@@ -23,6 +23,9 @@ var seedJSON []byte
 //go:embed vedam_homepage_seed.json
 var vedamHomepageJSON []byte
 
+//go:embed walkthrough.sql
+var walkthrough string
+
 type seedCodingSample struct {
 	ID      string                       `json:"id"`
 	Title   string                       `json:"title"`
@@ -405,5 +408,8 @@ func Run(ctx context.Context, pool *pgxpool.Pool, hasher iam.PasswordHasher) err
 		}
 	}
 
+	if _, err := tx.Exec(ctx, walkthrough); err != nil {
+		return fmt.Errorf("walkthrough exercises: %w", err)
+	}
 	return tx.Commit(ctx)
 }

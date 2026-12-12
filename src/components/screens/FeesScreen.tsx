@@ -3,11 +3,9 @@ import { formatCurrency } from "../../utils/academic";
 import { PageHeader, SectionHeader, Metric, Badge } from "../ui/Workspace";
 
 export function FeesScreen() {
-  const { fees, setIsPaymentModalOpen } = useLMS();
-  const paid = fees.filter((f) => f.status === "Paid");
-  const overdue = fees.filter((f) => f.status !== "Paid");
-  const totalPaid = paid.reduce((sum, f) => sum + f.amount, 0);
-  const outstanding = overdue.reduce((sum, f) => sum + f.amount, 0);
+  const { fees, selectInvoice, route } = useLMS();
+  const transactions = route === "/transactions";
+  const rows = transactions ? fees.filter((f) => f.status === "Paid") : fees;
   return (
     <section className="screen">
       <PageHeader
@@ -15,38 +13,53 @@ export function FeesScreen() {
         description="Your fee history and outstanding balance across all semesters."
       />
       <dl className="fee-summary">
-        <Metric
-          className="panel"
-          label="Total paid"
-          value={formatCurrency(totalPaid)}
-          detail={`${paid.length} recorded installments`}
-        />
-        <Metric
-          className={`panel ${outstanding ? "fee-due" : ""}`}
-          label="Outstanding balance"
-          value={formatCurrency(outstanding)}
+        {(["Paid", "Pending", "Overdue"] as const).map((status) => {
+          const items = fees.filter((f) => f.status === status);
+          return (
+            <Metric
+              key={status}
+              className="panel"
+              label={(status === "Pending" ? "Due" : status) + " fees"}
+              value={formatCurrency(items.reduce((n, f) => n + f.amount, 0))}
+              detail={
+                items.length + " installment" + (items.length === 1 ? "" : "s")
+              }
+            />
+          );
+        })}
+      </dl>
+      <nav className="inline-actions" aria-label="Fee records">
+        <a
+          className={transactions ? "btn btn-secondary" : "btn btn-primary"}
+          href="#/fees"
+          aria-current={!transactions ? "page" : undefined}
+        >
+          My fees
+        </a>
+        <a
+          className={transactions ? "btn btn-primary" : "btn btn-secondary"}
+          href="#/transactions"
+          aria-current={transactions ? "page" : undefined}
+        >
+          Transactions
+        </a>
+      </nav>
+      <section>
+        <SectionHeader
+          title={transactions ? "Transactions" : "Installments"}
           detail={
-            outstanding
-              ? `${overdue.length} unpaid installment · Due ${overdue[0]?.dueDate}`
-              : "All recorded installments are paid"
+            transactions
+              ? "Completed payments and downloadable receipts."
+              : "Select an unpaid invoice to review the local payment simulation."
           }
         />
-      </dl>
-      {outstanding > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <p className="muted text-xs">
-            Review the invoice and try the local payment simulation.
+        {!rows.length && (
+          <p className="inline-note">
+            {transactions
+              ? "No payments recorded yet."
+              : "No invoices issued yet."}
           </p>
-          <button
-            className="btn btn-primary"
-            onClick={() => setIsPaymentModalOpen(true)}
-          >
-            Review invoice
-          </button>
-        </div>
-      )}
-      <section>
-        <SectionHeader title="Payment history" />
+        )}
         <p className="muted text-xs mb-3 md:hidden">
           Swipe the table to view amounts and status →
         </p>
@@ -68,11 +81,11 @@ export function FeesScreen() {
                   Amount
                 </th>
                 <th scope="col">Status</th>
-                <th scope="col">Receipt</th>
+                <th scope="col">Action</th>
               </tr>
             </thead>
             <tbody>
-              {fees.map((item) => (
+              {rows.map((item) => (
                 <tr key={item.id}>
                   <td>
                     <strong className="font-semibold">
@@ -105,7 +118,12 @@ export function FeesScreen() {
                         Download receipt
                       </a>
                     ) : (
-                      "Awaiting payment"
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => selectInvoice(item.id)}
+                      >
+                        Pay now
+                      </button>
                     )}
                   </td>
                 </tr>

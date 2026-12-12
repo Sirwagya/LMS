@@ -1,6 +1,5 @@
-import { lecturesBySubject } from "../../data/lmsData";
 import { Field, ActionForm } from "./Forms";
-import { courses } from "./selectors";
+import { assignmentTitle, courses } from "./selectors";
 import type { StaffData } from "./types";
 export function SubmissionsSection({
   data,
@@ -9,6 +8,7 @@ export function SubmissionsSection({
   data: StaffData;
   reload: () => Promise<void>;
 }) {
+  const subjects = courses();
   return (
     <>
       {!data.submissions.length && (
@@ -20,16 +20,9 @@ export function SubmissionsSection({
       {data.submissions.map((s) => (
         <section className="panel panel-padding" key={s.id}>
           <h2>{s.name}</h2>
-          <h3 className="mt-3">
-            {
-              Object.values(lecturesBySubject)
-                .flat()
-                .flatMap((l) => l.assignments)
-                .find((a) => String(a.id) === s.assignment_id)?.title
-            }
-          </h3>
+          <h3 className="mt-3">{assignmentTitle(s.assignment_id)}</h3>
           <p className="muted">
-            {courses().find((c) => c.code === s.course)?.name} ·{" "}
+            {subjects.find((c) => c.code === s.course)?.name} ·{" "}
             {new Date(s.created).toLocaleString()}
           </p>
           <p className="submission-answer">{s.answer}</p>

@@ -1,7 +1,9 @@
+import { PerformanceScreen } from "./components/screens/PerformanceScreen";
+import { ResumeScreen } from "./components/screens/ResumeScreen";
 import { SubjectScreen } from "./components/screens/SubjectScreen";
 import { AssignmentDetail } from "./portal/AssignmentDetail";
 import { lecturesBySubject } from "./data/lmsData";
-import { resolveLearningRoute } from "./utils/learningRoutes";
+import { lecturePath, resolveLearningRoute } from "./utils/learningRoutes";
 import React from "react";
 import { AssignmentsScreen } from "./portal/AssignmentsScreen";
 import { useSession } from "./portal/session";
@@ -27,15 +29,19 @@ const CodingWorkspace = React.lazy(() =>
 );
 
 const ContestAttempt = React.lazy(() =>
-  import("./portal/contests/ContestAttempt").then((m) => ({ default: m.ContestAttempt })),
+  import("./portal/contests/ContestAttempt").then((m) => ({
+    default: m.ContestAttempt,
+  })),
 );
 
 const ContestResults = React.lazy(() =>
-  import("./portal/contests/ContestResults").then((m) => ({ default: m.ContestResults })),
+  import("./portal/contests/ContestResults").then((m) => ({
+    default: m.ContestResults,
+  })),
 );
 
 const AppContent: React.FC = () => {
-  const { route, currentSemester } = useLMS();
+  const { route, currentSemester, academics, invoiceId } = useLMS();
   const { user } = useSession();
   const contest = /^\/contests\/([a-f0-9-]{36})$/.exec(route);
   if (contest) {
@@ -49,18 +55,62 @@ const AppContent: React.FC = () => {
   }
   const showSchedule = route === "/dashboard" && currentSemester === 3;
 
-  const screenKey = route;
+  const learning = resolveLearningRoute(route, lecturesBySubject);
+  const screenKey =
+    learning?.kind === "lecture"
+      ? lecturePath(learning.subjectCode, learning.lecture.id)
+      : route;
 
   const renderCurrentScreen = () => {
+    if (route.startsWith("/class/")) {
+      if (academics.loading) return <p role="status">Opening class…</p>;
+      const meeting = academics.sessions.find(
+        (m) => "/class/" + m.id === route,
+      );
+      const course = academics.offerings.find(
+        (o) => o.courseOfferingId === meeting?.courseOfferingId,
+      );
+      if (meeting && course)
+        return (
+          <section className="screen">
+            <a href={"#/subjects/" + course.courseCode} className="text-link">
+              Back to {course.title}
+            </a>
+            <PageHeader
+              eyebrow={meeting.label}
+              title={meeting.title}
+              description={[
+                new Date(meeting.startTime * 1000).toLocaleString("en-IN", {
+                  timeZone: "Asia/Kolkata",
+                }) + " IST",
+                meeting.room,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            />
+            <div className="panel panel-padding">
+              {meeting.topic !== meeting.title && <p>{meeting.topic}</p>}
+              <p className="muted">
+                Lecture materials and attendance have not been published for
+                this session.
+              </p>
+            </div>
+          </section>
+        );
+    }
     const contestResults = /^\/contests\/([a-f0-9-]{36})\/results$/.exec(route);
     if (contestResults) {
       return (
-        <React.Suspense fallback={<p role="status">Loading contest results…</p>}>
-          <ContestResults key={`${user.id}:${contestResults[1]}`} id={contestResults[1]} />
+        <React.Suspense
+          fallback={<p role="status">Loading contest results…</p>}
+        >
+          <ContestResults
+            key={`${user.id}:${contestResults[1]}`}
+            id={contestResults[1]}
+          />
         </React.Suspense>
       );
     }
-    const learning = resolveLearningRoute(route, lecturesBySubject);
     if (learning?.assignment?.kind === "coding")
       return (
         <React.Suspense fallback={<p role="status">Opening code editor…</p>}>
@@ -69,16 +119,40 @@ const AppContent: React.FC = () => {
       );
     if (learning?.kind === "assignment") return <AssignmentDetail />;
     if (learning?.kind === "subject") return <SubjectScreen />;
-    if (learning?.kind === "lecture") return <LecturesScreen />;
+    if (learning?.kind === "lecture")
+      return <LecturesScreen lecture={learning.lecture} view={learning.view} />;
     switch (route) {
+      case "/opening-session":
+        return <p role="status">Opening class…</p>;
+      case "/unknown-session":
+        return (
+          <section className="screen">
+            <PageHeader
+              title="Session unavailable"
+              description={
+                academics.offline
+                  ? "Reconnect to load class links. Your downloaded courses are still available."
+                  : "This class or question is unavailable in your enrolled courses."
+              }
+            />
+            <a className="text-link" href="#/dashboard">
+              View courses
+            </a>
+          </section>
+        );
       case "/assignments":
         return <AssignmentsScreen />;
+      case "/performance":
+        return <PerformanceScreen />;
       case "/overview":
         return <OverviewScreen />;
       case "/schedule":
         return <ScheduleScreen />;
+      case "/transactions":
       case "/fees":
         return <FeesScreen />;
+      case "/resume":
+        return <ResumeScreen />;
       case "/account":
         return <AccountScreen />;
       case "/dashboard":
@@ -119,7 +193,7 @@ const AppContent: React.FC = () => {
           {showSchedule && <ScheduleSidebar />}
         </div>
       </div>
-      <PaymentModal />
+      <PaymentModal key={invoiceId} />
       <NoticesDrawer />
       <Toast />
     </div>

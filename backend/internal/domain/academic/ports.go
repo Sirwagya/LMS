@@ -77,6 +77,7 @@ type CourseOfferingSpec struct {
 }
 
 type CourseOfferingEnrolmentItem struct {
+	CourseCode                string `json:"courseCode"`
 	CourseOfferingEnrolmentID int64  `json:"courseOfferingEnrolmentId"`
 	CourseOfferingID          int64  `json:"courseOfferingId"`
 	Label                     string `json:"label"`
@@ -107,6 +108,7 @@ type CourseOfferingEnrolmentItem struct {
 }
 
 type ClassSessionItem struct {
+	LectureID        *int64  `json:"lectureId,omitempty"`
 	ID               int64   `json:"id"`
 	CourseOfferingID int64   `json:"courseOfferingId"`
 	StartTime        int64   `json:"startTime"`

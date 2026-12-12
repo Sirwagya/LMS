@@ -66,10 +66,14 @@ export function DashboardScreen() {
   const { user } = useSession();
   const {
     currentSemester,
+    academics,
+    programId,
+    setProgram,
     allSubjects,
     subjectByCode,
     setIsNoticesDrawerOpen,
   } = useLMS();
+  const [offset, setOffset] = useState(0);
   const [query, setQuery] = useState("");
   const stats = semesterStats(allSubjects);
   const evaluatedCount = allSubjects.filter(
@@ -80,7 +84,9 @@ export function DashboardScreen() {
       .toLowerCase()
       .includes(query.toLowerCase().trim()),
   );
-  const archived = currentSemester < 3;
+  const archived = currentSemester !== 3;
+  const start = Math.min(offset, Math.max(0, subjects.length - 4));
+  const program = academics.programs.find((p) => p.programId === programId);
   const featuredSubject = allSubjects[0];
   const featuredLecture = featuredSubject
     ? lecturesBySubject[featuredSubject.code]?.[0]
@@ -93,7 +99,23 @@ export function DashboardScreen() {
   return (
     <section className="screen dashboard-screen">
       <PageHeader
-        eyebrow={`B.Tech CSE (AI) · Semester ${currentSemester}`}
+        eyebrow={`${program?.programTitle ?? "Student workspace"} · Semester ${currentSemester}`}
+        actions={
+          program && (
+            <select
+              className="semester-select"
+              aria-label="Program"
+              value={programId}
+              onChange={(e) => setProgram(Number(e.target.value))}
+            >
+              {academics.programs.map((p) => (
+                <option key={p.programId} value={p.programId}>
+                  {p.programTitle}
+                </option>
+              ))}
+            </select>
+          )
+        }
         title={
           archived
             ? "Your semester archive."
@@ -229,13 +251,43 @@ export function DashboardScreen() {
                 aria-label="Search courses"
                 placeholder="Find a course…"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setOffset(0);
+                }}
               />
             </div>
           }
         />
+        {subjects.length > 4 && (
+          <div className="inline-actions mb-3 justify-end">
+            <button
+              className="icon-button"
+              disabled={!start}
+              aria-label="Previous courses"
+              onClick={() => setOffset(Math.max(0, start - 2))}
+            >
+              <ArrowRight className="rotate-180" />
+            </button>
+            <span className="muted text-sm">
+              {start + 1}–{start + 4} of {subjects.length}
+            </span>
+            <button
+              className="icon-button"
+              disabled={start + 4 >= subjects.length}
+              aria-label="Next courses"
+              onClick={() => setOffset(start + 2)}
+            >
+              <ArrowRight />
+            </button>
+          </div>
+        )}
         <div className="course-grid dashboard-courses">
-          {subjects.map((s) => {
+          {subjects.slice(start, start + 4).map((s) => {
+            const offering = academics.offerings.find(
+              (o) =>
+                o.courseCode === s.code && o.semesterId === currentSemester,
+            );
             const Icon =
               courseIcons[allSubjects.indexOf(s) % courseIcons.length];
             const att = attendance(s);
@@ -249,11 +301,22 @@ export function DashboardScreen() {
                   <span className="course-symbol">
                     <Icon aria-hidden="true" />
                   </span>
-                  <span className="course-meta">{s.credits} credits</span>
+                  <span className="course-meta">
+                    {offering?.label ?? s.code} · {s.credits} credits
+                  </span>
                 </div>
                 <div>
                   <h3>{s.name}</h3>
-                  <p className="instructor">{s.instructor}</p>
+                  <p className="instructor">
+                    {[offering?.batch, s.instructor]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  {offering?.description && (
+                    <p className="text-sm muted mt-3 line-clamp-3">
+                      {offering.description}
+                    </p>
+                  )}
                 </div>
                 <p className="course-topic">
                   <span>{archived ? "Last topic" : "Up next"}</span>
@@ -294,6 +357,9 @@ export function DashboardScreen() {
             </button>
           }
         />
+        {!drawerNotices.length && (
+          <p className="muted">You’re all caught up.</p>
+        )}
         {drawerNotices.slice(0, 3).map((n) => (
           <button
             key={n.id}

@@ -7,7 +7,10 @@ import { Navigation } from "./Navigation";
 
 function SyncStatusPill() {
   const [status, setStatus] = useState<SyncStatus>({
-    state: typeof navigator !== "undefined" && !navigator.onLine ? "offline" : "synced",
+    state:
+      typeof navigator !== "undefined" && !navigator.onLine
+        ? "offline"
+        : "synced",
     pendingCount: 0,
     conflictCount: 0,
     lastSyncedAt: null,
@@ -25,7 +28,11 @@ function SyncStatusPill() {
 
     const unsubscribe = transport.subscribeEvents((eventName, payload) => {
       if (!active) return;
-      if (eventName === "sync-updated" && payload && typeof payload === "object") {
+      if (
+        eventName === "sync-updated" &&
+        payload &&
+        typeof payload === "object"
+      ) {
         setStatus(payload as SyncStatus);
       } else if (eventName === "sync.available") {
         transport
@@ -105,6 +112,7 @@ function SyncStatusPill() {
 export function TopHeader() {
   const {
     currentSemester,
+    semesters,
     setSemester,
     theme,
     toggleTheme,
@@ -117,6 +125,9 @@ export function TopHeader() {
       ? "Coursework"
       : ({
           "/dashboard": "Dashboard",
+          "/transactions": "Transactions",
+          "/performance": "Performance",
+          "/resume": "Resume builder",
           "/overview": "Attendance & results",
           "/assignments": "Assignments & progress",
           "/schedule": "Timetable",
@@ -147,10 +158,9 @@ export function TopHeader() {
             value={currentSemester}
             onChange={(e) => setSemester(Number(e.target.value))}
           >
-            {[1, 2, 3].map((sem) => (
-              <option key={sem} value={sem}>
-                Semester {sem}
-                {sem < 3 ? " · Archived" : ""}
+            {semesters.map((sem) => (
+              <option key={sem.id} value={sem.id}>
+                {sem.title}
               </option>
             ))}
           </select>

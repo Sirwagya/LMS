@@ -14,8 +14,9 @@ import { attendance } from "../../utils/academic";
 import { lecturePath } from "../../utils/learningRoutes";
 import { PageHeader, Badge, EmptyState } from "../ui/Workspace";
 export function SubjectScreen() {
-  const { currentSubjectCode, subjectByCode } = useLMS(),
-    { progress } = useSession(),
+  const { academics, currentSubjectCode, subjectByCode } = useLMS(),
+    { progress, submissions } = useSession(),
+    [month, setMonth] = useState(""),
     [query, setQuery] = useState("");
   const subject = subjectByCode(currentSubjectCode),
     lectures = lecturesBySubject[currentSubjectCode] || [];
@@ -26,12 +27,38 @@ export function SubjectScreen() {
         description="Return to your subjects and choose an available course."
       />
     );
-  const filtered = lectures.filter((l) =>
-      `${l.title} ${l.summary}`
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+  const offering = academics.offerings.find(
+    (o) => o.courseCode === currentSubjectCode,
+  );
+  const meetings = academics.sessions
+    .filter(
+      (s) => s.courseOfferingId === offering?.courseOfferingId && !s.lectureId,
+    )
+    .sort((a, b) => b.startTime - a.startTime);
+  const sessionMonth = (time: number) =>
+    new Date(time * 1000).toLocaleString("en-GB", {
+      month: "long",
+      timeZone: "Asia/Kolkata",
+    });
+  const months = [
+    ...new Set(
+      [
+        ...lectures.map((l) => l.month),
+        ...meetings.map((s) => sessionMonth(s.startTime)),
+      ].filter(Boolean),
     ),
-    att = attendance(subject);
+  ];
+  const matches = (label: string, text: string) =>
+    (!month || month === label) &&
+    text.toLowerCase().includes(query.trim().toLowerCase());
+  const filtered = lectures.filter((l) =>
+    matches(l.month, [l.code, l.title, l.summary].join(" ")),
+  );
+  const schedule = meetings.filter((s) =>
+    matches(sessionMonth(s.startTime), s.label + " " + s.title),
+  );
+  const submitted = new Set(submissions.map((s) => s.assignment_id));
+  const att = attendance(subject);
   return (
     <section className="screen">
       <a className="text-link self-start" href="#/dashboard">
@@ -41,7 +68,9 @@ export function SubjectScreen() {
       <PageHeader
         eyebrow={`${subject.credits} credits · ${lectures.length} lectures`}
         title={subject.name}
-        description={subject.instructor}
+        description={[offering?.description, subject.instructor]
+          .filter(Boolean)
+          .join(" · ")}
         actions={<Badge>{att.percent.toFixed(1)}% course attendance</Badge>}
       />
       <div className="subject-learning-intro">
@@ -49,6 +78,17 @@ export function SubjectScreen() {
         <p className="muted">
           Open a lecture for its video, notes, assignments and attendance.
         </p>
+        <select
+          aria-label="Filter by month"
+          className="semester-select"
+          value={month}
+          onChange={(e) => setMonth(e.target.value)}
+        >
+          <option value="">All months</option>
+          {months.map((m) => (
+            <option key={m}>{m}</option>
+          ))}
+        </select>
         <div className="search-field">
           <Search aria-hidden="true" />
           <input
@@ -61,7 +101,7 @@ export function SubjectScreen() {
         </div>
       </div>
       <div className="subject-lecture-grid">
-        {filtered.map((lecture, i) => (
+        {filtered.map((lecture) => (
           <a
             key={lecture.id}
             className="panel subject-lecture-card"
@@ -71,9 +111,19 @@ export function SubjectScreen() {
               <span className="eyebrow">
                 {lecture.code.replace(/^LEC\s*/i, "Lecture ")} · {lecture.date}
               </span>
-              {progress.includes(lecture.id) && (
-                <Badge tone="success">Completed</Badge>
-              )}
+              <Badge
+                tone={
+                  lecture.attendance === "Present"
+                    ? "success"
+                    : lecture.attendance === "Absent"
+                      ? "warning"
+                      : "neutral"
+                }
+              >
+                {lecture.attendance === "Awaiting"
+                  ? "Attendance pending"
+                  : lecture.attendance}
+              </Badge>
             </div>
             <h2>{lecture.title}</h2>
             <p className="muted">{lecture.summary}</p>
@@ -88,21 +138,53 @@ export function SubjectScreen() {
               </span>
               <span>
                 <ClipboardList size={14} />
-                {lecture.assignments.length} assignments
+                {
+                  lecture.assignments.filter((a) => submitted.has(String(a.id)))
+                    .length
+                }
+                /{lecture.assignments.length} assignments submitted
               </span>
             </div>
             <div className="subject-lecture-footer">
-              <span>Open lecture {i + 1}</span>
+              <span>
+                {progress.includes(lecture.id)
+                  ? "Completed · Review"
+                  : "Open lecture"}
+              </span>
               <ArrowUpRight size={16} />
             </div>
           </a>
         ))}
       </div>
-      {!filtered.length && (
+      {schedule.length > 0 && (
+        <section className="panel panel-padding">
+          <h2>Class schedule</h2>
+          <p className="muted text-sm my-3">
+            These sessions have no published lecture materials yet.
+          </p>
+          {schedule.map((s) => (
+            <a
+              className="notice-row"
+              key={s.id}
+              href={`#/sessions/${s.id}?courseOfferingId=${s.courseOfferingId}`}
+            >
+              <span className="eyebrow">{s.label}</span>
+              <span className="flex-1">{s.title}</span>
+              <span className="muted text-sm">
+                {new Date(s.startTime * 1000).toLocaleDateString("en-GB", {
+                  timeZone: "Asia/Kolkata",
+                })}
+              </span>
+              <ArrowUpRight size={16} />
+            </a>
+          ))}
+        </section>
+      )}
+      {!filtered.length && !schedule.length && (
         <EmptyState
-          title={query ? "No matching lectures" : "No lectures yet"}
+          title={query || month ? "No matching lectures" : "No lectures yet"}
           description={
-            query
+            query || month
               ? "Try another topic."
               : "Your teacher will publish lectures here."
           }

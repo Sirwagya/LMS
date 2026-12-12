@@ -150,6 +150,7 @@ func New(d Dependencies) http.Handler {
 		{"POST", "/password", authenticated, a.password},
 		{"GET", "/bootstrap", authenticated, a.bootstrap},
 		{"PUT", "/profile", authenticated, a.profile},
+		{"GET", "/profile/codeforces", student, a.codeforcesRating},
 		{"POST", "/progress", authenticated, a.progress},
 		{"POST", "/submissions", student, a.submit},
 		{"GET", "/submission-file/{id}", authenticated, a.submissionFile},

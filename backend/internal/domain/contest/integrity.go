@@ -591,21 +591,30 @@ func extractOpenedAppNames(payload map[string]any) []string {
 
 // MissingIntervals computes contiguous missing sequence intervals starting from 1.
 func MissingIntervals(seqs []int64) []SequenceGap {
-	if len(seqs) == 0 {
-		return []SequenceGap{}
+	return sortedGaps(orderedSequences(seqs))
+}
+
+func orderedSequences(seqs []int64) []int64 {
+	if slices.IsSorted(seqs) {
+		return seqs
 	}
 	sorted := slices.Clone(seqs)
 	slices.Sort(sorted)
+	return sorted
+}
+
+func sortedGaps(sorted []int64) []SequenceGap {
 	gaps := make([]SequenceGap, 0)
-	var expected int64 = 1
+	var previous int64
 	for _, s := range sorted {
-		if s < expected {
+		if s <= previous {
 			continue
 		}
-		if s > expected {
-			gaps = append(gaps, SequenceGap{FromSeq: expected, ToSeq: s - 1})
+		// previous < s guarantees previous+1 fits even at MaxInt64.
+		if s > previous+1 {
+			gaps = append(gaps, SequenceGap{FromSeq: previous + 1, ToSeq: s - 1})
 		}
-		expected = s + 1
+		previous = s
 	}
 	return gaps
 }
@@ -615,10 +624,9 @@ func MissingSeqs(seqs []int64) (int64, []int64) {
 	if len(seqs) == 0 {
 		return 0, []int64{}
 	}
-	sorted := slices.Clone(seqs)
-	slices.Sort(sorted)
+	sorted := orderedSequences(seqs)
 	highest := sorted[len(sorted)-1]
-	gaps := MissingIntervals(sorted)
+	gaps := sortedGaps(sorted)
 	missing := make([]int64, 0)
 	const maxReturnedMissing = 500
 	for _, g := range gaps {

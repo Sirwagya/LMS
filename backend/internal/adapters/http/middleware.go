@@ -219,6 +219,8 @@ func (a *api) rate(path string, next http.Handler) http.Handler {
 		case "/password":
 			bucket, message, maximum = "password", "Too many password change attempts.", 5
 			subject = actor(r).UserID
+		case "/profile/codeforces":
+			bucket, subject, message, maximum = "profile-rating", actor(r).UserID, "Try refreshing again in a minute.", 6
 		case "/coding/evaluate":
 			if actor(r).Role != iam.RoleStudent {
 				next.ServeHTTP(w, r)

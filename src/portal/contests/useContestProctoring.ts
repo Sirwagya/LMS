@@ -1,3 +1,4 @@
+import { blobToBase64 } from "./mediaEncoding";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { api, transport } from "../api";
@@ -109,18 +110,6 @@ function pickRecorderMimeType(): string | undefined {
     return undefined;
   }
   return CANDIDATE_MIME_TYPES.find((mime) => MediaRecorder.isTypeSupported(mime));
-}
-
-async function blobToBase64(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  if (bytes.byteLength === 0) return "";
-  const chunkSize = 0x2000;
-  const parts: string[] = [];
-  for (let i = 0; i < bytes.byteLength; i += chunkSize) {
-    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.byteLength));
-    parts.push(String.fromCharCode(...slice));
-  }
-  return btoa(parts.join(""));
 }
 
 function releaseMediaStream(

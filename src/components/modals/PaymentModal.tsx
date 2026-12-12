@@ -12,14 +12,11 @@ export function PaymentModal() {
   const { refresh } = useSession();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  const { isPaymentModalOpen, setIsPaymentModalOpen, fees } = useLMS();
-  const close = useCallback(
-    () => setIsPaymentModalOpen(false),
-    [setIsPaymentModalOpen],
-  );
-  const ref = useDialog(isPaymentModalOpen, close);
-  const invoice = fees.find((f) => f.status !== "Paid");
-  if (!isPaymentModalOpen || !invoice) return null;
+  const { invoiceId, selectInvoice, fees } = useLMS();
+  const close = useCallback(() => selectInvoice(null), [selectInvoice]);
+  const invoice = fees.find((f) => f.id === invoiceId && f.status !== "Paid");
+  const ref = useDialog(!!invoice, close);
+  if (!invoice) return null;
   return (
     <div className="overlay" onClick={close}>
       <div

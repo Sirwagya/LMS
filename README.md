@@ -17,6 +17,7 @@ The project is designed for local demos and development. It does not provide rea
 - [Coding Challenges](#coding-challenges)
 - [Contests and Proctoring](#contests-and-proctoring)
 - [Desktop App](#desktop-app)
+- [Continuous Integration](#continuous-integration)
 - [Testing](#testing)
 - [Documentation](#documentation)
 - [Safety and Scope](#safety-and-scope)
@@ -185,6 +186,27 @@ These are intentionally public local sample accounts. Demo accounts are disabled
 
 The seeded student contains illustrative academic records. A newly registered student starts without attendance, invoices, or results.
 
+## Student walkthrough
+
+Open the student dashboard at `/home`. The same student screens run in the desktop shell and the browser. The browser accepts direct links and the desktop shell uses hash navigation.
+
+| Destination | Browser example | Local navigation |
+| --- | --- | --- |
+| Class list | `/sessions?courseOfferingId=31` | Dashboard → System Design-I |
+| Session | `/sessions/1302?courseOfferingId=31` | System Design-I → Lecture 21 |
+| Practice questions | `/sessions/1212?courseOfferingId=22` | Algorithms → Linked lists → Assignments |
+| Coding editor | `/sessions/1212/ll-merge` | Choose a problem, then use Previous and Next |
+| Payment history | `/fees/transactions` | Fees → Transactions |
+| Career profile | `/profile` | Account → Edit profile |
+| Printable resume | `/profile/resume` | Account → Resume builder |
+| Scores and completion | `/insights/performance` | Insights → Performance |
+
+The three linked-list exercises use the local grader's string-based `solve` contract. Their IDs are `ll-merge`, `ll-odd-even` and `ll-sort`. Custom runs execute the selected input. Submit grades the official cases. Attendance comes from the LMS record. A class without a linked lecture shows schedule information only.
+
+New demo databases include these exercises. For a previously seeded local demo, run the normal seed command to apply migrations. Check that lecture IDs 1212 and 1302 and the practice IDs are unused before applying `backend/internal/seed/walkthrough.sql` in one transaction to that demo database. Refresh the catalog cache afterwards. Do not reset an existing workspace to add exercises.
+
+Profile ratings can be entered manually. **Fetch Codeforces rating** sends the selected public handle to Codeforces when clicked in edit mode. Review the returned rating and save changes. Other platforms use saved values. Use the browser print dialog to export the resume as a PDF.
+
 ## Project Structure
 
 ```text
@@ -334,6 +356,12 @@ npm run desktop:dev
 
 The desktop app requires macOS and the same local infrastructure as the web app. Switching accounts revokes the active bearer session. Proctored contest lockdown is available only in this app; it exposes fullscreen, focus, running-app, and screen-capture commands to the contest attempt UI.
 
+Set `LMS_API_URL=https://your-deployment.example.com` to connect the desktop app to a deployed backend instead of the local API; see [Backend deployment](docs/DEPLOYMENT.md).
+
+## Continuous Integration
+
+`.github/workflows/ci.yml` runs on every push and pull request but only builds what changed. A change detector maps touched paths to four jobs: `web` (lint, typecheck, build, pure Node tests), `backend` (Go build, vet, unit and integration tests plus the full-stack Node suite), `desktop` (Rust workspace tests on macOS), and `deploy` (layer-cached Docker image build and compose validation). Docs-only commits skip all builds. Go modules, Rust target directories, npm packages, and Docker layers are cached between runs, so repeated commits rebuild only the parts whose inputs changed.
+
 ## Testing
 
 Create the test database once for PostgreSQL integration tests:
@@ -365,6 +393,7 @@ Test categories include:
 
 - [Architecture and SOLID decisions](docs/ARCHITECTURE.md)
 - [Contests and integrity](docs/CONTESTS.md)
+- [Backend deployment](docs/DEPLOYMENT.md)
 
 ## Safety and Scope
 
