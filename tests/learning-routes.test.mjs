@@ -57,3 +57,22 @@ test("old coding bookmarks resolve to canonical nested assignment URLs", () => {
   );
   assert.equal(resolveLearningRoute("/coding/missing", catalog), undefined);
 });
+
+test("lecture slides have bookmarkable routes alongside individual assignments", () => {
+  const lecture = "/subjects/ALG/lectures/1";
+  for (const [suffix, view] of [
+    ["", "session"],
+    ["/attendance", "attendance"],
+    ["/assignments", "assignments"],
+  ]) {
+    const result = resolveLearningRoute(lecture + suffix, catalog);
+    assert.equal(result.kind, "lecture");
+    assert.equal(result.view, view);
+    assert.equal(result.canonical, lecture + suffix);
+    assert.equal(result.lecture.id, 1);
+  }
+  assert.equal(
+    resolveLearningRoute(lecture + "/assignments/two-sum", catalog).kind,
+    "assignment",
+  );
+});

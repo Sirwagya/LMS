@@ -5,7 +5,7 @@ import { lecturesBySubject } from "../../data/lmsData";
 import {
   resolveLearningRoute,
   subjectPath,
-  lecturePath,
+  lectureViewPath,
 } from "../../utils/learningRoutes";
 export function LearningBreadcrumb({ fallback }: { fallback: string }) {
   const { route, subjectByCode } = useLMS(),
@@ -26,7 +26,11 @@ export function LearningBreadcrumb({ fallback }: { fallback: string }) {
         label: learning.lecture.title,
         path:
           learning.kind === "assignment"
-            ? lecturePath(learning.subjectCode, learning.lecture.id)
+            ? lectureViewPath(
+                learning.subjectCode,
+                learning.lecture.id,
+                "assignments",
+              )
             : undefined,
       });
     if (learning.assignment) items.push({ label: learning.assignment.title });

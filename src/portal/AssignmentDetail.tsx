@@ -1,7 +1,7 @@
 import { ArrowLeft } from "lucide-react";
 import { lecturesBySubject } from "../data/lmsData";
 import { useLMS } from "../context/useLMS";
-import { resolveLearningRoute, lecturePath } from "../utils/learningRoutes";
+import { resolveLearningRoute, lectureViewPath } from "../utils/learningRoutes";
 import { AssignmentSubmission } from "./LearningTools";
 import { PageHeader, EmptyState } from "../components/ui/Workspace";
 export function AssignmentDetail() {
@@ -18,7 +18,7 @@ export function AssignmentDetail() {
     <section className="screen">
       <a
         className="text-link self-start"
-        href={`#${lecturePath(learning.subjectCode, learning.lecture.id)}`}
+        href={`#${lectureViewPath(learning.subjectCode, learning.lecture.id, "assignments")}`}
       >
         <ArrowLeft />
         Back to {learning.lecture.title}

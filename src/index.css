@@ -3165,3 +3165,26 @@ body:has(.coding-screen [data-expanded="true"]) { overflow: hidden; }
   .contest-attempt-meta { flex-shrink: 1; }
   .minimal-chart-card { padding: 10px; }
 }
+
+.lecture-views {
+  align-self: flex-start;
+}
+.lecture-views a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 7px 13px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.lecture-views a[aria-current="page"] {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.lecture-view > :is(#lecture-video, #lecture-attendance, #lecture-assignments) {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}

@@ -1,7 +1,7 @@
 import { useLMS } from "../../context/useLMS";
 import {
   resolveLearningRoute,
-  lecturePath,
+  lectureViewPath,
   assignmentPath,
 } from "../../utils/learningRoutes";
 import { useState, useEffect, type CSSProperties } from "react";
@@ -59,7 +59,7 @@ function Challenge({
   const { route } = useLMS(),
     parent = resolveLearningRoute(route, lecturesBySubject);
   const backPath = parent?.lecture
-    ? lecturePath(parent.subjectCode, parent.lecture.id)
+    ? lectureViewPath(parent.subjectCode, parent.lecture.id, "assignments")
     : "/assignments";
   const [leftPanel, setLeftPanel] = useState<"description" | "history">(
     "description",

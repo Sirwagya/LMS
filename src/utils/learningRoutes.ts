@@ -4,6 +4,16 @@ export const subjectPath = (subjectCode: string) =>
   `/subjects/${encodeURIComponent(subjectCode)}`;
 export const lecturePath = (subjectCode: string, lectureId: number) =>
   `${subjectPath(subjectCode)}/lectures/${lectureId}`;
+export const lectureViews = ["session", "attendance", "assignments"] as const;
+export type LectureView = (typeof lectureViews)[number];
+export const lectureViewPath = (
+  subjectCode: string,
+  lectureId: number,
+  view: LectureView,
+) =>
+  view === "session"
+    ? lecturePath(subjectCode, lectureId)
+    : `${lecturePath(subjectCode, lectureId)}/${view}`;
 export const assignmentPath = (
   subjectCode: string,
   lectureId: number,
@@ -43,7 +53,8 @@ export function resolveLearningRoute(route: string, catalog: LectureCatalog) {
         }
       : undefined;
   }
-  if (parts[1] !== "subjects" || !Object.hasOwn(catalog, parts[2])) return undefined;
+  if (parts[1] !== "subjects" || !Object.hasOwn(catalog, parts[2]))
+    return undefined;
   const subjectCode = parts[2];
   if (parts.length === 3)
     return {
@@ -54,12 +65,19 @@ export function resolveLearningRoute(route: string, catalog: LectureCatalog) {
   if (parts[3] !== "lectures") return undefined;
   const lecture = catalog[subjectCode].find((l) => l.id === Number(parts[4]));
   if (!lecture) return undefined;
-  if (parts.length === 5)
+  const view =
+    parts.length === 5
+      ? "session"
+      : parts.length === 6
+        ? lectureViews.find((name) => name === parts[5])
+        : undefined;
+  if (view)
     return {
       kind: "lecture" as const,
+      view,
       subjectCode,
       lecture,
-      canonical: lecturePath(subjectCode, lecture.id),
+      canonical: lectureViewPath(subjectCode, lecture.id, view),
     };
   if (parts.length !== 7 || parts[5] !== "assignments") return undefined;
   const assignment = lecture.assignments.find((a) => String(a.id) === parts[6]);

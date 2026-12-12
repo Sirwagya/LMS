@@ -3,7 +3,7 @@ import { ResumeScreen } from "./components/screens/ResumeScreen";
 import { SubjectScreen } from "./components/screens/SubjectScreen";
 import { AssignmentDetail } from "./portal/AssignmentDetail";
 import { lecturesBySubject } from "./data/lmsData";
-import { resolveLearningRoute } from "./utils/learningRoutes";
+import { lecturePath, resolveLearningRoute } from "./utils/learningRoutes";
 import React from "react";
 import { AssignmentsScreen } from "./portal/AssignmentsScreen";
 import { useSession } from "./portal/session";
@@ -55,7 +55,11 @@ const AppContent: React.FC = () => {
   }
   const showSchedule = route === "/dashboard" && currentSemester === 3;
 
-  const screenKey = route;
+  const learning = resolveLearningRoute(route, lecturesBySubject);
+  const screenKey =
+    learning?.kind === "lecture"
+      ? lecturePath(learning.subjectCode, learning.lecture.id)
+      : route;
 
   const renderCurrentScreen = () => {
     if (route.startsWith("/class/")) {
@@ -107,7 +111,6 @@ const AppContent: React.FC = () => {
         </React.Suspense>
       );
     }
-    const learning = resolveLearningRoute(route, lecturesBySubject);
     if (learning?.assignment?.kind === "coding")
       return (
         <React.Suspense fallback={<p role="status">Opening code editor…</p>}>
@@ -116,7 +119,8 @@ const AppContent: React.FC = () => {
       );
     if (learning?.kind === "assignment") return <AssignmentDetail />;
     if (learning?.kind === "subject") return <SubjectScreen />;
-    if (learning?.kind === "lecture") return <LecturesScreen />;
+    if (learning?.kind === "lecture")
+      return <LecturesScreen lecture={learning.lecture} view={learning.view} />;
     switch (route) {
       case "/opening-session":
         return <p role="status">Opening class…</p>;
