@@ -188,7 +188,7 @@ func (r *AcademicRepo) ListSemestersByProgram(ctx context.Context, programID int
 
 func (r *AcademicRepo) ListCourseOfferingEnrolments(ctx context.Context, cprID int64, semesterID *int) ([]academic.CourseOfferingEnrolmentItem, error) {
 	query := `
-		SELECT coe.id, co.id, co.label, co.course_id, co.semester_id, co.campus_id, co.title, co.batch,
+		SELECT coe.id, co.id, co.course_code, co.label, co.course_id, co.semester_id, co.campus_id, co.title, co.batch,
 		       co.program_id, co.credits, co.description, co.icon_url, co.bg_color, co.enrolment_count,
 		       co.class_session_count, cpr.cpr_id, cpr.person_name, cpr.email, coe.enrolment_date,
 		       coe.present_count, coe.absent_count, coe.late_count, coe.leave_count,
@@ -214,7 +214,7 @@ func (r *AcademicRepo) ListCourseOfferingEnrolments(ctx context.Context, cprID i
 	for rows.Next() {
 		var item academic.CourseOfferingEnrolmentItem
 		if err := rows.Scan(
-			&item.CourseOfferingEnrolmentID, &item.CourseOfferingID, &item.Label, &item.CourseID,
+			&item.CourseOfferingEnrolmentID, &item.CourseOfferingID, &item.CourseCode, &item.Label, &item.CourseID,
 			&item.SemesterID, &item.CampusID, &item.Title, &item.Batch, &item.ProgramID, &item.Credits,
 			&item.Description, &item.IconURL, &item.BgColor, &item.EnrolmentCount, &item.ClassSessionCount,
 			&item.CampusPersonRoleID, &item.Name, &item.Email, &item.EnrolmentDate,
@@ -259,7 +259,7 @@ func (r *AcademicRepo) ListClassSessions(ctx context.Context, filter academic.Cl
 	offset := filter.Page * size
 	query := fmt.Sprintf(`
 		SELECT id, course_offering_id, start_time, end_time, title, room,
-		       program_id, semester_id, cpr_id, cs_created_at, cs_updated_at, label, topic
+		       program_id, semester_id, cpr_id, cs_created_at, cs_updated_at, label, topic, lecture_id
 		FROM class_sessions %s
 		ORDER BY id ASC LIMIT $%d OFFSET $%d
 	`, where, idx, idx+1)
@@ -275,7 +275,7 @@ func (r *AcademicRepo) ListClassSessions(ctx context.Context, filter academic.Cl
 		var cs academic.ClassSessionItem
 		if err := rows.Scan(
 			&cs.ID, &cs.CourseOfferingID, &cs.StartTime, &cs.EndTime, &cs.Title, &cs.Room,
-			&cs.ProgramID, &cs.SemesterID, &cs.CPRID, &cs.CSCreatedAt, &cs.CSUpdatedAt, &cs.Label, &cs.Topic,
+			&cs.ProgramID, &cs.SemesterID, &cs.CPRID, &cs.CSCreatedAt, &cs.CSUpdatedAt, &cs.Label, &cs.Topic, &cs.LectureID,
 		); err != nil {
 			return nil, 0, err
 		}

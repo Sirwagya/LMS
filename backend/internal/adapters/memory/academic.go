@@ -192,6 +192,7 @@ func (r *AcademicRepo) ListCourseOfferingEnrolments(ctx context.Context, cprID i
 		out = append(out, academic.CourseOfferingEnrolmentItem{
 			CourseOfferingEnrolmentID: coe.id,
 			CourseOfferingID:          off.ID,
+			CourseCode:                off.CourseCode,
 			Label:                     off.Label,
 			CourseID:                  off.CourseID,
 			SemesterID:                off.SemesterID,
