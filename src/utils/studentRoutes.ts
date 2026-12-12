@@ -69,7 +69,7 @@ export function sessionDestination(
   if (!session || session.courseOfferingId !== offering.courseOfferingId)
     return;
   if (session.lectureId == null)
-    return match[2] ? undefined : subjectPath(code);
+    return match[2] ? undefined : "/class/" + session.id;
   const lecture = catalog[code].find((l) => l.id === session.lectureId);
   if (!lecture) return;
   if (!match[2]) return lecturePath(code, lecture.id);

@@ -1,6 +1,6 @@
 import { subjectPath, assignmentPath } from "../../utils/learningRoutes";
 import { useSession } from "../../portal/session";
-import { useMemo, useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowLeft, Search, FileText } from "lucide-react";
 import { useLMS } from "../../context/useLMS";
 import { lecturesBySubject } from "../../data/lmsData";
@@ -17,10 +17,10 @@ export function LecturesScreen() {
   const { submissions } = useSession();
   const [query, setQuery] = useState("");
   const subject = subjectByCode(currentSubjectCode);
-  const lectures = useMemo(
-    () => lecturesBySubject[currentSubjectCode] || [],
-    [currentSubjectCode],
-  );
+  const lectures = lecturesBySubject[currentSubjectCode] || [];
+  const [tab, setTab] = useState("Session");
+  const recording = useRef<HTMLVideoElement>(null);
+  const { showToast } = useLMS();
   const filtered = lectures.filter((l) =>
     `${l.title} ${l.summary} ${l.code}`
       .toLowerCase()
@@ -151,141 +151,145 @@ export function LecturesScreen() {
               </Badge>
             </div>
             <h2>{selected.title}</h2>
-            <nav className="lecture-section-nav" aria-label="Lecture content">
-              <a
-                href="#lecture-video"
-                onClick={(e) => {
-                  e.preventDefault();
-                  document
-                    .getElementById("lecture-video")
-                    ?.scrollIntoView({ behavior: "smooth" });
-                }}
-              >
-                Video
-              </a>
-              <a
-                href="#lecture-notes"
-                onClick={(e) => {
-                  e.preventDefault();
-                  document
-                    .getElementById("lecture-notes")
-                    ?.scrollIntoView({ behavior: "smooth" });
-                }}
-              >
-                Notes
-              </a>
-              <a
-                href="#lecture-assignments"
-                onClick={(e) => {
-                  e.preventDefault();
-                  document
-                    .getElementById("lecture-assignments")
-                    ?.scrollIntoView({ behavior: "smooth" });
-                }}
-              >
-                Assignments ({selected.assignments.length})
-              </a>
-              <a
-                href="#lecture-attendance"
-                onClick={(e) => {
-                  e.preventDefault();
-                  document
-                    .getElementById("lecture-attendance")
-                    ?.scrollIntoView({ behavior: "smooth" });
-                }}
-              >
-                Attendance
-              </a>
-            </nav>
-            <section id="lecture-video" className="reader-section">
-              <h3>Lecture video</h3>
-              {selected.recordingUrl ? (
-                <video
-                  className="lecture-video"
-                  controls
-                  preload="metadata"
-                  src={selected.recordingUrl}
-                  aria-label="Lecture recording"
-                />
-              ) : (
-                <p className="inline-note mt-4">
-                  No recording has been uploaded for this lecture.
-                </p>
-              )}
-            </section>
-            <section id="lecture-notes" className="reader-section">
-              <h3>Notes & materials</h3>
-              <p className="summary lecture-notes-text">{selected.summary}</p>
-              <p className="muted text-xs mb-3">
-                Download the published course materials below. Sample notes are
-                included for local learning.
-              </p>
-              {(selected.resources.length
-                ? selected.resources
-                : [{ title: selected.slides, type: "Slides" }]
-              ).map((res, i) => (
-                <div key={i} className="file-row">
-                  <span className="file-name">
-                    <FileText aria-hidden="true" />
-                    {res.title.replace(
-                      new RegExp(`^${subject.code}[_\\s-]+`, "i"),
-                      "",
-                    )}
-                  </span>
-                  <span className="shrink-0">{res.size || res.type}</span>
-                  {res.url && (
-                    <a className="text-link" href={res.url} download>
-                      Download
-                    </a>
-                  )}
-                </div>
+            <div className="segmented mt-4" aria-label="Lecture content">
+              {["Session", "Attendance", "Assignments"].map((name) => (
+                <button
+                  key={name}
+                  aria-pressed={tab === name}
+                  onClick={() => setTab(name)}
+                >
+                  {name}
+                  {name === "Assignments"
+                    ? " (" + selected.assignments.length + ")"
+                    : ""}
+                </button>
               ))}
-            </section>
-            <section id="lecture-assignments" className="reader-section">
+            </div>
+            <div hidden={tab !== "Session"}>
+              <section id="lecture-video" className="reader-section">
+                <h3>Lecture video</h3>
+                {selected.recordingUrl ? (
+                  <>
+                    <video
+                      ref={recording}
+                      className="lecture-video"
+                      controls
+                      preload="metadata"
+                      src={selected.recordingUrl}
+                      aria-label="Lecture recording"
+                    />
+                    <button
+                      className="btn btn-secondary mt-3"
+                      onClick={() =>
+                        void recording.current
+                          ?.play()
+                          .catch(() =>
+                            showToast(
+                              "Recording unavailable. Please try again.",
+                            ),
+                          )
+                      }
+                    >
+                      Watch recording
+                    </button>
+                  </>
+                ) : (
+                  <p className="inline-note mt-4">
+                    No recording has been uploaded for this lecture.
+                  </p>
+                )}
+              </section>
+              <section id="lecture-notes" className="reader-section">
+                <h3>Notes & materials</h3>
+                <p className="summary lecture-notes-text">{selected.summary}</p>
+                <p className="muted text-xs mb-3">
+                  Download the published course materials below. Sample notes
+                  are included for local learning.
+                </p>
+                {(selected.resources.length
+                  ? selected.resources
+                  : [{ title: selected.slides, type: "Slides" }]
+                ).map((res, i) => (
+                  <div key={i} className="file-row">
+                    <span className="file-name">
+                      <FileText aria-hidden="true" />
+                      {res.title.replace(
+                        new RegExp(`^${subject.code}[_\\s-]+`, "i"),
+                        "",
+                      )}
+                    </span>
+                    <span className="shrink-0">{res.size || res.type}</span>
+                    {res.url && (
+                      <a className="text-link" href={res.url} download>
+                        Download
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </section>
+              <LearningTools key={selected.id} lectureId={selected.id} />
+            </div>
+            <section
+              hidden={tab !== "Assignments"}
+              id="lecture-assignments"
+              className="reader-section"
+            >
               <h3>Assignments</h3>
               {!selected.assignments.length && (
                 <p className="muted mt-3">
                   No assignments have been published for this lecture.
                 </p>
               )}
-              {selected.assignments.map((item) => (
-                <div key={item.id}>
-                  <div className="assignment-row">
-                    <div>
-                      <h4>
-                        <a
-                          className="lecture-assignment-link"
-                          href={`#${assignmentPath(currentSubjectCode, selected.id, item.id)}`}
-                        >
-                          {item.title}
-                        </a>
-                      </h4>
-                      <p>
-                        {item.dueDate
-                          ? `Due ${item.dueDate}`
-                          : "No due date listed"}
-                        {item.score ? ` · Score ${item.score}` : ""}
-                      </p>
+              {selected.assignments.map((item, index) => {
+                const saved = submissions.find(
+                  (s) => s.assignment_id === String(item.id),
+                );
+                const status = saved?.score
+                  ? item.kind === "coding"
+                    ? "Accepted"
+                    : "Graded"
+                  : saved
+                    ? "Submitted"
+                    : "Pending";
+                return (
+                  <div key={item.id}>
+                    <div className="assignment-row">
+                      <div>
+                        <p className="eyebrow">
+                          {index + 1} ·{" "}
+                          {item.problem
+                            ? "Coding · " + item.problem.difficulty
+                            : "Written"}
+                        </p>
+                        <h4>
+                          <a
+                            className="lecture-assignment-link"
+                            href={`#${assignmentPath(currentSubjectCode, selected.id, item.id)}`}
+                          >
+                            {item.title}
+                          </a>
+                        </h4>
+                        <p>
+                          {item.dueDate
+                            ? `Due ${item.dueDate}`
+                            : "No due date listed"}
+                          {item.score ? ` · Score ${item.score}` : ""}
+                        </p>
+                      </div>
+                      <Badge tone={saved ? "success" : "warning"}>
+                        {status}
+                      </Badge>
                     </div>
-                    <Badge
-                      tone={item.status === "Pending" ? "warning" : "success"}
-                    >
-                      {submissions.find(
-                        (s) => s.assignment_id === String(item.id),
-                      )?.score
-                        ? "Graded"
-                        : submissions.some(
-                              (s) => s.assignment_id === String(item.id),
-                            )
-                          ? "Submitted"
-                          : "Pending"}
-                    </Badge>
+                    <AssignmentSubmission key={item.id} assignment={item} />
                   </div>
-                  <AssignmentSubmission key={item.id} assignment={item} />
-                </div>
-              ))}
+                );
+              })}
             </section>
-            <section id="lecture-attendance" className="reader-section">
+            <section
+              hidden={tab !== "Attendance"}
+              id="lecture-attendance"
+              className="reader-section"
+            >
               <div className="section-header">
                 <h3>Attendance</h3>
                 <Badge
@@ -299,8 +303,14 @@ export function LecturesScreen() {
                 </Badge>
               </div>
               <p className="muted text-xs">
-                Your attendance record for this lecture. Lesson completion and
-                class attendance are tracked separately.
+                {selected.attendance === "Present"
+                  ? "Your attendance is confirmed for this class."
+                  : selected.attendance === "Awaiting"
+                    ? "Attendance has not been recorded yet."
+                    : "Your attendance was recorded as " +
+                      selected.attendance.toLowerCase() +
+                      "."}{" "}
+                Lesson completion and class attendance are tracked separately.
               </p>
               <p className="lecture-attendance-total">
                 Course total:{" "}
@@ -309,7 +319,6 @@ export function LecturesScreen() {
                 </strong>
               </p>
             </section>
-            <LearningTools key={selected.id} lectureId={selected.id} />
           </article>
         ) : (
           <div className="panel">

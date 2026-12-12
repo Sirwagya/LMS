@@ -209,7 +209,7 @@ export function LMSProvider({ children }: { children: ReactNode }) {
           ? "Coding challenge"
           : route.startsWith("/subjects/")
             ? subjectByCode(currentSubjectCode)?.name || "Course not found"
-            : route.startsWith("/contests/")
+            : route.startsWith("/class/") ? "Class session" : route.startsWith("/contests/")
               ? "Contest"
               : {
                   "/dashboard": "Dashboard",

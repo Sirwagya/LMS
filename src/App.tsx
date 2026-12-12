@@ -56,6 +56,42 @@ const AppContent: React.FC = () => {
   const screenKey = route;
 
   const renderCurrentScreen = () => {
+    if (route.startsWith("/class/")) {
+      if (academics.loading) return <p role="status">Opening class…</p>;
+      const meeting = academics.sessions.find(
+        (m) => "/class/" + m.id === route,
+      );
+      const course = academics.offerings.find(
+        (o) => o.courseOfferingId === meeting?.courseOfferingId,
+      );
+      if (meeting && course)
+        return (
+          <section className="screen">
+            <a href={"#/subjects/" + course.courseCode} className="text-link">
+              Back to {course.title}
+            </a>
+            <PageHeader
+              eyebrow={meeting.label}
+              title={meeting.title}
+              description={[
+                new Date(meeting.startTime * 1000).toLocaleString("en-IN", {
+                  timeZone: "Asia/Kolkata",
+                }) + " IST",
+                meeting.room,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            />
+            <div className="panel panel-padding">
+              {meeting.topic !== meeting.title && <p>{meeting.topic}</p>}
+              <p className="muted">
+                Lecture materials and attendance have not been published for
+                this session.
+              </p>
+            </div>
+          </section>
+        );
+    }
     const contestResults = /^\/contests\/([a-f0-9-]{36})\/results$/.exec(route);
     if (contestResults) {
       return (
