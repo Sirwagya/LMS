@@ -355,6 +355,8 @@ npm run desktop:dev
 
 The desktop app requires macOS and the same local infrastructure as the web app. Switching accounts revokes the active bearer session. Proctored contest lockdown is available only in this app; it exposes fullscreen, focus, running-app, and screen-capture commands to the contest attempt UI.
 
+Set `LMS_API_URL=https://your-deployment.example.com` to connect the desktop app to a deployed backend instead of the local API; see [Backend deployment](docs/DEPLOYMENT.md).
+
 ## Testing
 
 Create the test database once for PostgreSQL integration tests:
@@ -386,6 +388,7 @@ Test categories include:
 
 - [Architecture and SOLID decisions](docs/ARCHITECTURE.md)
 - [Contests and integrity](docs/CONTESTS.md)
+- [Backend deployment](docs/DEPLOYMENT.md)
 
 ## Safety and Scope
 

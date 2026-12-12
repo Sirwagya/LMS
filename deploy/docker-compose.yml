@@ -1,0 +1,67 @@
+# Production deployment stack. Copy deploy/.env.example to deploy/.env first.
+# Builds the repository image (api + worker + bundled web UI) and exposes it
+# behind Caddy with automatic HTTPS.
+#
+# PostgreSQL and Redis are intentionally external: the backend refuses to run
+# in production without a TLS PostgreSQL connection (sslmode=verify-full) and
+# an authenticated rediss:// Redis URL.
+
+name: vedam-lms
+
+services:
+  api:
+    image: ${LMS_IMAGE:-vedam-lms:latest}
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      APP_ENV: production
+      HTTP_ADDR: 0.0.0.0:3001
+      ASSET_STORAGE_DIR: /var/lib/lms/assets
+      WEB_DIST_DIR: /var/lib/lms/web
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-172.16.0.0/12}
+    volumes:
+      - assets:/var/lib/lms/assets
+      # Mount a database CA certificate when DATABASE_URL uses sslrootcert, e.g.:
+      # - ../certs/db-ca.crt:/certs/db-ca.crt:ro
+    networks: [backend]
+
+  worker:
+    image: ${LMS_IMAGE:-vedam-lms:latest}
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      APP_ENV: production
+      ASSET_STORAGE_DIR: /var/lib/lms/assets
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-172.16.0.0/12}
+    command: ["/usr/local/bin/worker"]
+    volumes:
+      - assets:/var/lib/lms/assets
+    networks: [backend]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [backend]
+
+volumes:
+  assets:
+  caddy_data:
+  caddy_config:
+
+networks:
+  backend:
