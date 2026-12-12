@@ -63,6 +63,23 @@ test(
         (await req("/staff/users", "POST", {}, teacher)).status,
         403,
       );
+      const offerings = (await req("/v1/course-offering-enrolments", "GET", undefined, student)).data.data.items;
+      const sessions = (await req("/v1/class-sessions?semesterId=3", "GET", undefined, student)).data.data.items;
+      const catalog = (await req("/bootstrap", "GET", undefined, student)).data.lecturesBySubject;
+      for (const [id, code] of [[1212, "E0460A"], [1302, "SD01B1"]]) {
+        const session = sessions.find(s => s.id === id);
+        assert.equal(offerings.find(o => o.courseOfferingId === session.courseOfferingId).courseCode, code);
+        const lesson = catalog[code].find(l => l.id === session.lectureId);
+        assert.equal(lesson.title, session.title);
+        if (id === 1212) {
+          assert.equal(lesson.assignments.length, 3);
+          for (const {problem} of lesson.assignments) {
+            assert.equal(problem.testCases, undefined);
+            assert.equal(problem.examples.length, 1);
+            assert.equal(problem.totalTests, 3);
+          }
+        }
+      }
       const codingProblem = (
         await req("/bootstrap", "GET", undefined, student)
       ).data.lecturesBySubject.E0460A.flatMap((l) => l.assignments).find(

@@ -119,7 +119,7 @@ export function LMSProvider({ children }: { children: ReactNode }) {
     window.location.hash = "/dashboard";
   }
   useEffect(() => {
-    if (!destination) return;
+    if (!destination || destination.startsWith("/class/")) return;
     window.location.replace("#" + destination);
   }, [destination]);
   const subjectByCode = useCallback(

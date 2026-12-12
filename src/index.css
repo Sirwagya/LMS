@@ -3138,3 +3138,30 @@ body:has(.coding-screen [data-expanded="true"]) { overflow: hidden; }
     background: white; display: block; height: auto; min-height: 0; max-width: none; padding: 0; margin: 0; overflow: visible; box-shadow: none; aspect-ratio: auto;
   }
 }
+
+.insights-nav { position: relative; }
+.insights-nav summary { width: 100%; cursor: pointer; list-style: none; }
+.insights-nav summary::-webkit-details-marker { display: none; }
+.insights-nav > div {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 152px;
+  padding: 6px;
+  z-index: 20;
+  background: var(--canvas);
+  box-shadow: 0 8px 24px #0002;
+}
+.insights-nav a { display: block; padding: 10px 14px; border-radius: 10px; font-size: 13px; }
+.insights-nav a:hover, .insights-nav a:focus-visible { background: var(--surface); }
+.dashboard-screen .dashboard-courses { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 680px) {
+  .dashboard-screen .dashboard-courses { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-screen .semester-select { max-width: 100%; }
+  .header-secondary { flex-direction: column-reverse; align-items: stretch; }
+  .header-tools { justify-content: space-between; flex-wrap: wrap; }
+  .minimal-chart-header, .contest-attempt-row { flex-wrap: wrap; }
+  .contest-attempt-meta { flex-shrink: 1; }
+  .minimal-chart-card { padding: 10px; }
+}

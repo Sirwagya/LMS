@@ -16,7 +16,8 @@ import {
   ImagePlus,
 } from "lucide-react";
 import { useLMS } from "../../context/useLMS";
-import { recentContests, lecturesBySubject } from "../../data/lmsData";
+import { assignmentTitle } from "../../portal/staff/selectors";
+import { recentContests } from "../../data/lmsData";
 import { PageHeader, SectionHeader, Badge, EmptyState } from "../ui/Workspace";
 
 export interface CodingPlatform {
@@ -158,12 +159,7 @@ export function AccountScreen() {
       .map((s) => ({
         id: s.id,
         subjectCode: s.course,
-        title:
-          Object.values(lecturesBySubject)
-            .flat()
-            .flatMap((l) => l.assignments)
-            .find((a) => String(a.id) === s.assignment_id)?.title ||
-          "Assignment",
+        title: assignmentTitle(s.assignment_id) || "Assignment",
         date: s.created.slice(0, 10),
         score: s.score!,
         rank: "—",

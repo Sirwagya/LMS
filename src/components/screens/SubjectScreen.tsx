@@ -101,7 +101,7 @@ export function SubjectScreen() {
         </div>
       </div>
       <div className="subject-lecture-grid">
-        {filtered.map((lecture, i) => (
+        {filtered.map((lecture) => (
           <a
             key={lecture.id}
             className="panel subject-lecture-card"
@@ -149,7 +149,7 @@ export function SubjectScreen() {
               <span>
                 {progress.includes(lecture.id)
                   ? "Completed · Review"
-                  : "Open lecture " + (i + 1)}
+                  : "Open lecture"}
               </span>
               <ArrowUpRight size={16} />
             </div>
