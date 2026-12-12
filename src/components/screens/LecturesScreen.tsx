@@ -162,13 +162,6 @@ export function LecturesScreen({
                         : "assignment-row"
                     }
                   >
-                    {coding && (
-                      <a className="btn btn-primary" href={href}>
-                        {saved?.score
-                          ? `View solution · ${saved.score}`
-                          : "Solve coding challenge"}
-                      </a>
-                    )}
                     <div>
                       <p className="eyebrow">
                         {index + 1} ·{" "}
@@ -189,6 +182,13 @@ export function LecturesScreen({
                       </p>
                     </div>
                     <Badge tone={saved ? "success" : "warning"}>{status}</Badge>
+                    {coding && (
+                      <a className="btn btn-primary" href={href}>
+                        {saved?.score
+                          ? `View solution · ${saved.score}`
+                          : "Solve coding challenge"}
+                      </a>
+                    )}
                   </div>
                   {!coding && <AssignmentSubmission assignment={item} />}
                 </div>
