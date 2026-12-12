@@ -17,6 +17,7 @@ The project is designed for local demos and development. It does not provide rea
 - [Coding Challenges](#coding-challenges)
 - [Contests and Proctoring](#contests-and-proctoring)
 - [Desktop App](#desktop-app)
+- [Continuous Integration](#continuous-integration)
 - [Testing](#testing)
 - [Documentation](#documentation)
 - [Safety and Scope](#safety-and-scope)
