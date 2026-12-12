@@ -54,7 +54,10 @@ export function CodeEditor({
             if (u.docChanged) change.current(u.state.doc.toString());
           }),
           EditorView.theme({
-            "&": { fontSize: "13px", height: "390px" },
+            "&": {
+              fontSize: "var(--editor-size, 13px)",
+              height: "var(--editor-height, 390px)",
+            },
             ".cm-scroller": {
               fontFamily: '"JetBrains Mono",ui-monospace,monospace',
               overflow: "auto",

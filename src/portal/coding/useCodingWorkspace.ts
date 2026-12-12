@@ -21,8 +21,11 @@ export function useCodingWorkspace(id: string, problem: CodingProblem) {
   const [source, setSource] = useState(() => loadLocal("python")),
     [busy, setBusy] = useState<null | "run" | "submit">(null),
     [error, setError] = useState(""),
-    [result, setResult] = useState<JudgeResult | null>(null),
+    [results, setResults] = useState<
+      Partial<Record<"run" | "submit", JudgeResult>>
+    >({}),
     [history, setHistory] = useState<CodingAttempt[]>([]);
+  const pending = useRef<(() => void) | null>(null);
   const dirtyRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
 
@@ -30,6 +33,7 @@ export function useCodingWorkspace(id: string, problem: CodingProblem) {
     return () => {
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
+        pending.current?.();
       }
     };
   }, []);
@@ -88,12 +92,13 @@ export function useCodingWorkspace(id: string, problem: CodingProblem) {
       window.clearTimeout(saveTimerRef.current);
     }
     const activeLanguage = language;
-    saveTimerRef.current = window.setTimeout(() => {
+    pending.current = () => {
       saveTimerRef.current = null;
       void transport
         .saveCodeDraft(user.id, id, activeLanguage, entrypoint, value)
         .catch(() => {});
-    }, 500);
+    };
+    saveTimerRef.current = window.setTimeout(pending.current, 500);
   }
 
   function changeLanguage(lang: Language) {
@@ -107,13 +112,13 @@ export function useCodingWorkspace(id: string, problem: CodingProblem) {
     dirtyRef.current = false;
     setLanguage(lang);
     setSource(loadLocal(lang));
-    setResult(null);
+    setResults({});
   }
 
   async function evaluate(action: "run" | "submit", customInput?: string) {
     setBusy(action);
     setError("");
-    setResult(null);
+    setResults((old) => ({ ...old, [action]: undefined }));
     try {
       const r = await api<JudgeResult>("/coding/evaluate", "POST", {
         assignmentId: id,
@@ -124,7 +129,7 @@ export function useCodingWorkspace(id: string, problem: CodingProblem) {
           ? { customInput }
           : {}),
       });
-      setResult(r);
+      setResults((old) => ({ ...old, [action]: r }));
       if (action === "submit") {
         setHistory(
           await api<CodingAttempt[]>(
@@ -147,14 +152,14 @@ export function useCodingWorkspace(id: string, problem: CodingProblem) {
     changeLanguage,
     busy,
     error,
-    result,
+    results,
     history,
     evaluate,
     restore: (attempt: CodingAttempt) => {
       dirtyRef.current = true;
       setLanguage(attempt.language);
       setSource(attempt.source);
-      setResult(null);
+      setResults({});
       persistDraftImmediate(attempt.language, attempt.source);
     },
     reset: () => {

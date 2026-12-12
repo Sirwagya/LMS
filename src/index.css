@@ -3095,3 +3095,17 @@ html[data-platform="macos-tauri"] .desktop-drag-strip {
   z-index: 40;
 }
 
+
+.editor-toolbar, .console-tabs, .coding-screen .inline-actions { flex-wrap: wrap; }
+.coding-screen .question-select { max-width: min(100%, 26rem); }
+.coding-screen [data-expanded="true"] {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  border-radius: 0;
+  max-height: 100dvh;
+  overflow: auto;
+  background: var(--surface);
+  --editor-height: calc(100dvh - 146px);
+}
+body:has(.coding-screen [data-expanded="true"]) { overflow: hidden; }

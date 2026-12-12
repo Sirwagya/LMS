@@ -1,6 +1,10 @@
 import { useLMS } from "../../context/useLMS";
-import { resolveLearningRoute, lecturePath } from "../../utils/learningRoutes";
-import { useState } from "react";
+import {
+  resolveLearningRoute,
+  lecturePath,
+  assignmentPath,
+} from "../../utils/learningRoutes";
+import { useState, useEffect, type CSSProperties } from "react";
 import { ArrowLeft, Play, Send, RotateCcw, Code2 } from "lucide-react";
 import { lecturesBySubject, semesterSubjects } from "../../data/lmsData";
 import { useSession } from "../session";
@@ -60,9 +64,42 @@ function Challenge({
   const [leftPanel, setLeftPanel] = useState<"description" | "history">(
     "description",
   );
-  const [panel, setPanel] = useState<"tests" | "submissions">("tests"),
-    [custom, setCustom] = useState(false),
-    [input, setInput] = useState("");
+  const [panel, setPanel] = useState<"tests" | "run" | "submit">("tests");
+  const [inputs, setInputs] = useState<string[]>([]);
+  const [selected, setSelected] = useState(-1);
+  const [size, setSize] = useState(13);
+  const [expanded, setExpanded] = useState<"editor" | "problem" | null>(null);
+  useEffect(() => {
+    if (!expanded) return;
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape") setExpanded(null);
+    }
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [expanded]);
+  const questions =
+    parent?.lecture?.assignments.filter((a) => a.kind === "coding") ?? [];
+  const position = questions.findIndex((q) => String(q.id) === id);
+  function openQuestion(index: number) {
+    if (parent?.lecture && questions[index])
+      window.location.hash = assignmentPath(
+        parent.subjectCode,
+        parent.lecture.id,
+        questions[index].id,
+      );
+  }
+  const result = panel === "tests" ? null : work.results[panel];
+  function expandButton(side: "editor" | "problem") {
+    return (
+      <button
+        className="text-link"
+        aria-pressed={expanded === side}
+        onClick={() => setExpanded(expanded === side ? null : side)}
+      >
+        {expanded === side ? "Exit fullscreen" : "Expand " + side}
+      </button>
+    );
+  }
   const examples =
     problem.examples || problem.testCases?.filter((t) => !t.hidden) || [];
   return (
@@ -71,6 +108,37 @@ function Challenge({
         <ArrowLeft />
         Back to lecture
       </a>
+      {questions.length > 1 && (
+        <div className="inline-actions">
+          <button
+            className="btn btn-secondary"
+            disabled={!!work.busy || position < 1}
+            onClick={() => openQuestion(position - 1)}
+          >
+            Previous
+          </button>
+          <select
+            aria-label="Question"
+            className="semester-select question-select"
+            value={position}
+            disabled={!!work.busy}
+            onChange={(e) => openQuestion(Number(e.target.value))}
+          >
+            {questions.map((q, i) => (
+              <option key={q.id} value={i}>
+                Question {i + 1} · {q.title}
+              </option>
+            ))}
+          </select>
+          <button
+            className="btn btn-secondary"
+            disabled={!!work.busy || position >= questions.length - 1}
+            onClick={() => openQuestion(position + 1)}
+          >
+            Next
+          </button>
+        </div>
+      )}
       <div className="coding-heading">
         <div>
           <p className="eyebrow">{course} · CODING CHALLENGE</p>
@@ -81,7 +149,11 @@ function Challenge({
         </span>
       </div>
       <div className="coding-layout">
-        <article className="panel problem-pane">
+        <article
+          className="panel problem-pane"
+          data-expanded={expanded === "problem"}
+        >
+          <div className="flex justify-end mb-3">{expandButton("problem")}</div>
           <div
             className="console-tabs problem-tabs"
             role="tablist"
@@ -160,7 +232,11 @@ function Challenge({
           )}
         </article>
         <div className="coding-right">
-          <section className="panel editor-pane">
+          <section
+            className="panel editor-pane"
+            data-expanded={expanded === "editor"}
+            style={{ "--editor-size": size + "px" } as CSSProperties}
+          >
             <div className="editor-toolbar">
               <label>
                 Language
@@ -176,7 +252,25 @@ function Challenge({
                   <option value="java">Java</option>
                 </select>
               </label>
-              <span className="editor-draft">Draft saved locally</span>
+              <div className="inline-actions">
+                <button
+                  aria-label="Decrease font size"
+                  className="icon-button"
+                  disabled={size <= 10}
+                  onClick={() => setSize(size - 1)}
+                >
+                  A−
+                </button>
+                <button
+                  aria-label="Increase font size"
+                  className="icon-button"
+                  disabled={size >= 24}
+                  onClick={() => setSize(size + 1)}
+                >
+                  A+
+                </button>
+                {expandButton("editor")}
+              </div>
               <button
                 className="icon-button"
                 aria-label="Reset code"
@@ -206,8 +300,9 @@ function Challenge({
                   className="btn btn-secondary"
                   disabled={!!work.busy}
                   onClick={() => {
-                    setPanel("tests");
-                    void work.evaluate("run", custom ? input : undefined);
+                    setPanel("run");
+                    setExpanded(null);
+                    void work.evaluate("run", inputs[selected]);
                   }}
                 >
                   <Play />
@@ -217,8 +312,8 @@ function Challenge({
                   className="btn btn-primary"
                   disabled={!!work.busy}
                   onClick={() => {
-                    setPanel("tests");
-                    setLeftPanel("history");
+                    setPanel("submit");
+                    setExpanded(null);
                     void work.evaluate("submit");
                   }}
                 >
@@ -230,68 +325,111 @@ function Challenge({
           </section>
           <section className="panel coding-console">
             <div className="console-tabs">
-              <button
-                aria-pressed={panel === "tests"}
-                onClick={() => setPanel("tests")}
-              >
-                Test cases
-              </button>
-              <button
-                aria-pressed={panel === "submissions"}
-                onClick={() => setPanel("submissions")}
-              >
-                Submission history
-              </button>
+              {(["tests", "run", "submit"] as const).map((key, i) => (
+                <button
+                  key={key}
+                  aria-pressed={panel === key}
+                  onClick={() => setPanel(key)}
+                >
+                  {["Test cases", "Test result", "Submit result"][i]}
+                </button>
+              ))}
             </div>
             {panel === "tests" ? (
               <>
-                <label className="custom-input-toggle">
-                  <input
-                    type="checkbox"
-                    checked={custom}
-                    onChange={(e) => setCustom(e.target.checked)}
-                  />
-                  Use custom input
-                </label>
-                {custom && (
-                  <textarea
-                    className="custom-stdin"
-                    aria-label="Custom input"
-                    value={input}
-                    maxLength={10000}
-                    rows={3}
-                    onChange={(e) => setInput(e.target.value)}
-                  />
-                )}
-                <p className="muted text-xs">
-                  {custom
-                    ? "Custom runs show stdout without judging an expected answer."
-                    : `${examples.length} example tests · ${(problem.totalTests || problem.testCases?.length || 0) - examples.length} hidden tests on Submit`}
-                </p>
-                {work.busy ? (
-                  <p role="status" className="runner-progress">
-                    {work.busy === "run"
-                      ? "Running your code…"
-                      : "Compiling and judging all test cases…"}
-                  </p>
-                ) : work.result ? (
-                  <TestResults
-                    key={JSON.stringify(work.result)}
-                    result={work.result}
-                  />
+                <div className="segmented mb-3">
+                  <button
+                    aria-pressed={selected === -1}
+                    onClick={() => setSelected(-1)}
+                  >
+                    Examples
+                  </button>
+                  {inputs.map((_, i) => (
+                    <button
+                      key={i}
+                      aria-pressed={i === selected}
+                      onClick={() => setSelected(i)}
+                    >
+                      Case {i + 1}
+                    </button>
+                  ))}
+                  <button
+                    disabled={inputs.length >= 10}
+                    onClick={() => {
+                      setSelected(inputs.length);
+                      setInputs([...inputs, examples[0]?.input ?? ""]);
+                    }}
+                  >
+                    + Add case
+                  </button>
+                </div>
+                {selected >= 0 ? (
+                  <>
+                    <textarea
+                      className="custom-stdin"
+                      aria-label="Custom input"
+                      maxLength={10000}
+                      rows={4}
+                      value={inputs[selected]}
+                      onChange={(e) =>
+                        setInputs(
+                          inputs.map((value, i) =>
+                            i === selected ? e.target.value : value,
+                          ),
+                        )
+                      }
+                    />
+                    <div className="flex justify-between gap-3">
+                      <span className="muted text-xs">
+                        Run uses the selected case. Submit checks all official
+                        tests.
+                      </span>
+                      <button
+                        className="text-link"
+                        onClick={() => {
+                          setInputs(inputs.filter((_, i) => i !== selected));
+                          setSelected(-1);
+                        }}
+                      >
+                        Remove case
+                      </button>
+                    </div>
+                  </>
                 ) : (
-                  <p className="console-empty">
-                    Run your code to see the output here.
-                  </p>
+                  <>
+                    {examples.map((example, i) => (
+                      <div key={i} className="example-block">
+                        <strong>Case {i + 1}</strong>
+                        <pre>{example.input}</pre>
+                        <strong>Expected</strong>
+                        <pre>{example.expected}</pre>
+                      </div>
+                    ))}
+                    <p className="muted mt-3 text-xs">
+                      {examples.length} examples ·{" "}
+                      {Math.max(
+                        0,
+                        (problem.totalTests ?? problem.testCases?.length ?? 0) -
+                          examples.length,
+                      )}{" "}
+                      hidden tests on Submit
+                    </p>
+                  </>
                 )}
               </>
+            ) : work.busy === panel ? (
+              <p role="status" className="runner-progress">
+                {panel === "run"
+                  ? "Running your code…"
+                  : "Judging all test cases…"}
+              </p>
+            ) : result ? (
+              <TestResults key={panel} result={result} />
             ) : (
-              <SubmissionHistory
-                attempts={work.history}
-                entrypoint={problem.entrypoint}
-                busy={!!work.busy}
-                onRestore={work.restore}
-              />
+              <p className="console-empty">
+                {panel === "run" ? "Run" : "Submit"} your code to see results
+                here.
+              </p>
             )}
             {work.error && (
               <p role="alert" className="inline-note mt-4">
