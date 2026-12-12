@@ -18,8 +18,8 @@ export interface LMSContextType {
   weekOffset: number;
   changeWeek: (delta: number) => void;
   resetWeek: () => void;
-  isPaymentModalOpen: boolean;
-  setIsPaymentModalOpen: (open: boolean) => void;
+  invoiceId: string | null;
+  selectInvoice: (id: string | null) => void;
   isNoticesDrawerOpen: boolean;
   setIsNoticesDrawerOpen: (open: boolean) => void;
   toastMessage: string | null;

@@ -80,7 +80,7 @@ export function LMSProvider({ children }: { children: ReactNode }) {
     "attendance",
   );
   const [weekOffset, setWeekOffset] = useState(0);
-  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  const [invoiceId, selectInvoice] = useState<string | null>(null);
   const [isNoticesDrawerOpen, setIsNoticesDrawerOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const learning = resolveLearningRoute(route, lecturesBySubject);
@@ -174,6 +174,7 @@ export function LMSProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const handleHashChange = () => {
       const next = readRoute();
+      selectInvoice(null);
       setRoute(next);
       const semester = semesterForRoute(next);
       if (semester) {
@@ -209,19 +210,21 @@ export function LMSProvider({ children }: { children: ReactNode }) {
           ? "Coding challenge"
           : route.startsWith("/subjects/")
             ? subjectByCode(currentSubjectCode)?.name || "Course not found"
-            : route.startsWith("/class/") ? "Class session" : route.startsWith("/contests/")
-              ? "Contest"
-              : {
-                  "/dashboard": "Dashboard",
-                  "/transactions": "Transactions",
-                  "/performance": "Performance",
-                  "/resume": "Resume builder",
-                  "/overview": "Attendance & results",
-                  "/assignments": "Assignments & progress",
-                  "/schedule": "Timetable",
-                  "/fees": "Fees & receipts",
-                  "/account": "Account",
-                }[route] || "Page not found";
+            : route.startsWith("/class/")
+              ? "Class session"
+              : route.startsWith("/contests/")
+                ? "Contest"
+                : {
+                    "/dashboard": "Dashboard",
+                    "/transactions": "Transactions",
+                    "/performance": "Performance",
+                    "/resume": "Resume builder",
+                    "/overview": "Attendance & results",
+                    "/assignments": "Assignments & progress",
+                    "/schedule": "Timetable",
+                    "/fees": "Fees & receipts",
+                    "/account": "Account",
+                  }[route] || "Page not found";
     document.title = `${page} · Vedam`;
   }, [route, currentSubjectCode, subjectByCode, learning]);
 
@@ -258,8 +261,8 @@ export function LMSProvider({ children }: { children: ReactNode }) {
         weekOffset,
         changeWeek,
         resetWeek,
-        isPaymentModalOpen,
-        setIsPaymentModalOpen,
+        invoiceId,
+        selectInvoice,
         isNoticesDrawerOpen,
         setIsNoticesDrawerOpen,
         toastMessage,

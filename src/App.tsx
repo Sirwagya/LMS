@@ -39,7 +39,7 @@ const ContestResults = React.lazy(() =>
 );
 
 const AppContent: React.FC = () => {
-  const { route, currentSemester, academics } = useLMS();
+  const { route, currentSemester, academics, invoiceId } = useLMS();
   const { user } = useSession();
   const contest = /^\/contests\/([a-f0-9-]{36})$/.exec(route);
   if (contest) {
@@ -140,6 +140,7 @@ const AppContent: React.FC = () => {
         return <OverviewScreen />;
       case "/schedule":
         return <ScheduleScreen />;
+      case "/transactions":
       case "/fees":
         return <FeesScreen />;
       case "/account":
@@ -182,7 +183,7 @@ const AppContent: React.FC = () => {
           {showSchedule && <ScheduleSidebar />}
         </div>
       </div>
-      <PaymentModal />
+      <PaymentModal key={invoiceId} />
       <NoticesDrawer />
       <Toast />
     </div>

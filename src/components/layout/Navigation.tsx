@@ -32,6 +32,9 @@ export function Navigation() {
           className="nav-item"
           aria-current={
             route === path ||
+            (path === "/fees" && route === "/transactions") ||
+            (path === "/account" && route === "/resume") ||
+            (path === "/overview" && route === "/performance") ||
             (path === "/dashboard" && route.startsWith("/subjects/")) ||
             (path === "/assignments" && route.startsWith("/coding/"))
               ? "page"
