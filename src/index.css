@@ -3189,6 +3189,19 @@ body:has(.coding-screen [data-expanded="true"]) { overflow: hidden; }
   padding-top: 0;
 }
 
+#lecture-assignments .assignment-row {
+  padding-inline: 12px;
+  border-radius: 10px;
+}
+#lecture-assignments .assignment-row:has(:focus-visible) {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+@media (hover: hover) {
+  #lecture-assignments .assignment-row:hover {
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
+  }
+}
+
 .lecture-coding-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
