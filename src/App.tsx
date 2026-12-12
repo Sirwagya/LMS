@@ -27,15 +27,19 @@ const CodingWorkspace = React.lazy(() =>
 );
 
 const ContestAttempt = React.lazy(() =>
-  import("./portal/contests/ContestAttempt").then((m) => ({ default: m.ContestAttempt })),
+  import("./portal/contests/ContestAttempt").then((m) => ({
+    default: m.ContestAttempt,
+  })),
 );
 
 const ContestResults = React.lazy(() =>
-  import("./portal/contests/ContestResults").then((m) => ({ default: m.ContestResults })),
+  import("./portal/contests/ContestResults").then((m) => ({
+    default: m.ContestResults,
+  })),
 );
 
 const AppContent: React.FC = () => {
-  const { route, currentSemester } = useLMS();
+  const { route, currentSemester, academics } = useLMS();
   const { user } = useSession();
   const contest = /^\/contests\/([a-f0-9-]{36})$/.exec(route);
   if (contest) {
@@ -55,8 +59,13 @@ const AppContent: React.FC = () => {
     const contestResults = /^\/contests\/([a-f0-9-]{36})\/results$/.exec(route);
     if (contestResults) {
       return (
-        <React.Suspense fallback={<p role="status">Loading contest results…</p>}>
-          <ContestResults key={`${user.id}:${contestResults[1]}`} id={contestResults[1]} />
+        <React.Suspense
+          fallback={<p role="status">Loading contest results…</p>}
+        >
+          <ContestResults
+            key={`${user.id}:${contestResults[1]}`}
+            id={contestResults[1]}
+          />
         </React.Suspense>
       );
     }
@@ -71,6 +80,24 @@ const AppContent: React.FC = () => {
     if (learning?.kind === "subject") return <SubjectScreen />;
     if (learning?.kind === "lecture") return <LecturesScreen />;
     switch (route) {
+      case "/opening-session":
+        return <p role="status">Opening class…</p>;
+      case "/unknown-session":
+        return (
+          <section className="screen">
+            <PageHeader
+              title="Session unavailable"
+              description={
+                academics.offline
+                  ? "Reconnect to load class links. Your downloaded courses are still available."
+                  : "This class or question is unavailable in your enrolled courses."
+              }
+            />
+            <a className="text-link" href="#/dashboard">
+              View courses
+            </a>
+          </section>
+        );
       case "/assignments":
         return <AssignmentsScreen />;
       case "/overview":

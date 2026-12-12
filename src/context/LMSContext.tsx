@@ -1,3 +1,5 @@
+import { useAcademics } from "./useAcademics";
+import { sessionDestination, studentPath } from "../utils/studentRoutes";
 import { resolveLearningRoute } from "../utils/learningRoutes";
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
@@ -12,7 +14,9 @@ import {
 function readRoute() {
   try {
     const hash = window.location.hash.slice(1);
-    return hash ? decodeURIComponent(hash) : "/dashboard";
+    return studentPath(
+      hash || window.location.pathname + window.location.search,
+    );
   } catch {
     return "/not-found";
   }
@@ -28,15 +32,36 @@ function semesterForRoute(route: string) {
         ),
       ) || "";
   else if (!route.startsWith("/subjects/")) return undefined;
-  return [1, 2, 3].find((sem) =>
-    semesterSubjects[sem]?.some((s) => s.code === code),
-  );
+  return Object.keys(semesterSubjects)
+    .map(Number)
+    .find((sem) => semesterSubjects[sem]?.some((s) => s.code === code));
 }
 
 export function LMSProvider({ children }: { children: ReactNode }) {
   useSession();
-  const [route, setRoute] = useState(readRoute);
-  const [currentSemester, setCurrentSemester] = useState(
+  const [requested, setRoute] = useState(readRoute);
+  const academics = useAcademics();
+  const [chosenProgram, chooseProgram] = useState<number>();
+  const legacy =
+    requested === "/sessions" ||
+    requested.startsWith("/sessions?") ||
+    requested.startsWith("/sessions/");
+  const destination = legacy
+    ? sessionDestination(
+        requested,
+        academics.offerings,
+        academics.sessions,
+        lecturesBySubject,
+      )
+    : undefined;
+  const route = legacy
+    ? destination
+      ? decodeURIComponent(destination)
+      : academics.loading
+        ? "/opening-session"
+        : "/unknown-session"
+    : requested;
+  const [chosenSemester, setCurrentSemester] = useState(
     () => semesterForRoute(readRoute()) || 3,
   );
   const [theme, setTheme] = useState<"light" | "dark">(() => {
@@ -66,7 +91,37 @@ export function LMSProvider({ children }: { children: ReactNode }) {
     route.split("/")[3] === "lectures"
       ? Number(route.split("/")[4])
       : (lecturesBySubject[currentSubjectCode]?.[0]?.id ?? null);
+  const routeSemester = semesterForRoute(route);
+  const programId =
+    academics.semesters.find((s) => s.id === routeSemester)?.programId ??
+    chosenProgram ??
+    academics.programs[0]?.programId;
+  const available = academics.semesters.filter(
+    (s) => s.programId === programId,
+  );
+  const semesters = available.length
+    ? available
+    : Object.keys(semesterSubjects)
+        .map(Number)
+        .map((id) => ({ id, title: "Semester " + id }));
+  const currentSemester =
+    routeSemester ??
+    (semesters.some((s) => s.id === chosenSemester)
+      ? chosenSemester
+      : (semesters.at(-1)?.id ?? 3));
   const allSubjects = semesterSubjects[currentSemester] || [];
+  function setProgram(id: number) {
+    chooseProgram(id);
+    const semester = academics.semesters
+      .filter((s) => s.programId === id)
+      .at(-1);
+    if (semester) setCurrentSemester(semester.id);
+    window.location.hash = "/dashboard";
+  }
+  useEffect(() => {
+    if (!destination) return;
+    window.location.replace("#" + destination);
+  }, [destination]);
   const subjectByCode = useCallback(
     (code: string) =>
       Object.values(semesterSubjects)
@@ -90,16 +145,16 @@ export function LMSProvider({ children }: { children: ReactNode }) {
   const resetWeek = useCallback(() => setWeekOffset(0), []);
   const setSemester = useCallback(
     (semester: number) => {
-      if (![1, 2, 3].includes(semester)) return;
+      if (!semesters.some((s) => s.id === semester)) return;
       setCurrentSemester(semester);
       if (
         route.startsWith("/subjects/") &&
         !semesterSubjects[semester]?.some((s) => s.code === currentSubjectCode)
       ) {
-        window.location.hash = `/subjects/${semesterSubjects[semester]?.[0]?.code}`;
+        window.location.hash = "/dashboard";
       }
     },
-    [route, currentSubjectCode],
+    [route, currentSubjectCode, semesters],
   );
 
   useEffect(() => {
@@ -121,7 +176,11 @@ export function LMSProvider({ children }: { children: ReactNode }) {
       const next = readRoute();
       setRoute(next);
       const semester = semesterForRoute(next);
-      if (semester) setCurrentSemester(semester);
+      if (semester) {
+        setCurrentSemester(semester);
+        const program = academics.semesters.find((s) => s.id === semester);
+        if (program) chooseProgram(program.programId);
+      }
       const sameCourse =
         next.startsWith("/subjects/") &&
         route.startsWith("/subjects/") &&
@@ -133,7 +192,7 @@ export function LMSProvider({ children }: { children: ReactNode }) {
     };
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
-  }, [route]);
+  }, [route, academics.semesters]);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -154,6 +213,9 @@ export function LMSProvider({ children }: { children: ReactNode }) {
               ? "Contest"
               : {
                   "/dashboard": "Dashboard",
+                  "/transactions": "Transactions",
+                  "/performance": "Performance",
+                  "/resume": "Resume builder",
                   "/overview": "Attendance & results",
                   "/assignments": "Assignments & progress",
                   "/schedule": "Timetable",
@@ -180,6 +242,10 @@ export function LMSProvider({ children }: { children: ReactNode }) {
   return (
     <LMSContext.Provider
       value={{
+        academics,
+        programId,
+        setProgram,
+        semesters,
         currentSemester,
         setSemester,
         theme,
