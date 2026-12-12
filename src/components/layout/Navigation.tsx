@@ -12,7 +12,7 @@ const destinations = [
   { path: "/dashboard", label: "Dashboard", icon: LayoutGrid },
   {
     path: "/overview",
-    label: "Attendance & results",
+    label: "Insights",
     icon: ChartNoAxesCombined,
   },
   { path: "/assignments", label: "Assignments", icon: ClipboardList },

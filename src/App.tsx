@@ -1,3 +1,4 @@
+import { PerformanceScreen } from "./components/screens/PerformanceScreen";
 import { ResumeScreen } from "./components/screens/ResumeScreen";
 import { SubjectScreen } from "./components/screens/SubjectScreen";
 import { AssignmentDetail } from "./portal/AssignmentDetail";
@@ -137,6 +138,8 @@ const AppContent: React.FC = () => {
         );
       case "/assignments":
         return <AssignmentsScreen />;
+      case "/performance":
+        return <PerformanceScreen />;
       case "/overview":
         return <OverviewScreen />;
       case "/schedule":

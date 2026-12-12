@@ -23,7 +23,7 @@ function buildSmoothCubicPath(pts: { x: number; y: number }[]) {
   return d;
 }
 
-function ContestLineChart({
+export function ContestLineChart({
   code,
   average,
   history,
@@ -293,6 +293,7 @@ export function OverviewScreen() {
       <PageHeader
         eyebrow={`Semester ${currentSemester}${currentSemester < 3 ? " · Archived" : ""}`}
         title="Attendance & results"
+        actions={<a className="btn btn-secondary" href="#/performance">View performance</a>}
         description="Overall standing and subject-by-subject attendance and contest marks."
       />
 
