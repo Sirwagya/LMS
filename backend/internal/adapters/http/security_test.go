@@ -3,24 +3,50 @@ package httpadapter
 import (
 	"net/http/httptest"
 	"net/netip"
+	"strconv"
 	"testing"
+	"testing/quick"
 )
 
 func TestNativeBearerAuthRequiresExplicitNonBrowserRequest(t *testing.T) {
-	req := httptest.NewRequest("POST", "/api/v1/login", nil)
-	if nativeAuth(req) {
-		t.Fatal("ordinary requests must use cookie authentication")
-	}
-	req.Header.Set("X-LMS-Auth", "bearer")
-	if !nativeAuth(req) {
-		t.Fatal("native v1 client should be able to request bearer authentication")
-	}
-	for _, header := range []string{"Origin", "Cookie", "Sec-Fetch-Site", "Sec-Fetch-Mode"} {
-		req.Header.Set(header, "example")
-		if nativeAuth(req) {
-			t.Fatalf("browser header %s must prevent bearer disclosure", header)
+	headers := []string{"Origin", "Cookie", "Sec-Fetch-Site", "Sec-Fetch-Mode"}
+	for mask := 0; mask < 1<<(len(headers)+2); mask++ {
+		path := "/api/login"
+		if mask&1 != 0 {
+			path = "/api/v1/login"
 		}
-		req.Header.Del(header)
+		req := httptest.NewRequest("POST", path, nil)
+		if mask&2 != 0 {
+			req.Header.Set("X-LMS-Auth", "bearer")
+		}
+		for i, key := range headers {
+			if mask&(4<<i) != 0 {
+				req.Header.Set(key, "example")
+			}
+		}
+		if nativeAuth(req) != (mask == 3) {
+			t.Fatalf("unexpected native auth for mask %06b", mask)
+		}
+	}
+}
+
+func TestStaffPageBounds(t *testing.T) {
+	check := func(raw int16) bool {
+		n := int64(raw)
+		req := httptest.NewRequest("GET", "/staff?usersPage="+strconv.FormatInt(n, 10), nil)
+		got, err := queryNumber(req, "usersPage", 0, 10000, 0)
+		if n < 0 || n > 10000 {
+			return err != nil
+		}
+		return err == nil && got == n
+	}
+	for _, n := range []int16{-1, 0, 1, 9999, 10000, 10001} {
+		if !check(n) {
+			t.Fatal(n)
+		}
+	}
+	if err := quick.Check(check, nil); err != nil {
+		t.Fatal(err)
 	}
 }
 

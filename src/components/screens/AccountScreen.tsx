@@ -1,3 +1,4 @@
+import { currentProfileFields } from "../../utils/profile";
 import { useRef, useState } from "react";
 import {
   Copy,
@@ -121,7 +122,7 @@ export function AccountScreen() {
 
   const [profile, setProfile] = useState<AccountProfileData>(() => ({
     ...DEFAULT_PROFILE,
-    ...user.profile,
+    ...currentProfileFields(user.profile),
     platforms:
       (user.profile.platforms as CodingPlatform[]) ||
       (user.email === "student@vedam.local" ? DEFAULT_PROFILE.platforms : []),

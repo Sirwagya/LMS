@@ -53,23 +53,21 @@ export default function Portal() {
     [busy, setBusy] = useState(false);
   const lastSyncStampRef = useRef<string>("");
 
-  const refresh = useCallback(async () => {
-    const b = await api<Bootstrap>("/bootstrap");
+  const install = useCallback((b: Bootstrap) => {
     hydrateAcademic(b);
     setData(b);
   }, []);
 
+  const refresh = useCallback(() => api<Bootstrap>("/bootstrap").then(install), [install]);
+
   useEffect(() => {
     api<Bootstrap>("/bootstrap")
-      .then((b) => {
-        hydrateAcademic(b);
-        setData(b);
-      })
+      .then(install)
       .catch((e) => {
         if (e.message !== "Please sign in.") setError(e.message);
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [install]);
 
   useEffect(() => {
     const expire = () => {

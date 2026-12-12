@@ -1665,30 +1665,19 @@ mod tests {
     }
 
     #[test]
-    fn contest_native_path_matches_only_attempt_and_events() {
-        assert!(is_contest_native_path("/contests/sample/attempt"));
-        assert!(is_contest_native_path("/contests/sample/events"));
-        assert!(is_contest_native_path("/contests/sample/media"));
-
-        for excluded in [
-            "/contests/sample/report",
-            "/contests/sample/leaderboard",
-            "/contests/sample/alias",
-            "/contests/results",
-            "/contests//events",
-            "/contests/a/b/events",
-            "/contests//attempt",
-            "/contests/a/b/attempt",
-            "/contests/sample/events?x=1",
-            "/contests//media",
-            "/contests/a/b/media",
-            "/contests/sample/media?x=1",
-        ] {
-            assert!(
-                !is_contest_native_path(excluded),
-                "unexpected match for {excluded}"
-            );
+    fn contest_native_path_matches_only_attempt_events_and_media() {
+        for id in ["", "sample", "a/b", "a?b", "123", "exam-2026"] {
+            for resource in ["attempt", "events", "media", "report", "leaderboard", "alias"] {
+                for suffix in ["", "?x=1", "/"] {
+                    let path = format!("/contests/{id}/{resource}{suffix}");
+                    let expected = matches!(id, "sample" | "123" | "exam-2026")
+                        && matches!(resource, "attempt" | "events" | "media")
+                        && suffix.is_empty();
+                    assert_eq!(is_contest_native_path(&path), expected, "{path}");
+                }
+            }
         }
+        assert!(!is_contest_native_path("/contests/results"));
     }
 
     #[tokio::test]

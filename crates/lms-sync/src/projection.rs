@@ -146,3 +146,24 @@ pub(crate) fn progress_values(payload: &Value) -> Result<(i64, bool), SyncError>
 pub(crate) fn refreshes_workspace(entity_type: &str) -> bool {
     !matches!(entity_type, "profile" | "lecture_progress" | "discussion")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn profile_limits_use_utf16_units_and_platform_count() {
+        for unit in ["a", "é", "😀"] {
+            for length in 1..=101 {
+                let name = unit.repeat(length);
+                let valid = name.encode_utf16().count() <= 100;
+                assert_eq!(validate_profile(&json!({"name": name})).is_ok(), valid);
+            }
+        }
+        for count in 0..=40 {
+            let platforms = vec![json!({"url": "https://example.org"}); count];
+            let profile = json!({"name": "Student", "platforms": platforms});
+            assert_eq!(validate_profile(&profile).is_ok(), count <= 32);
+        }
+    }
+}
