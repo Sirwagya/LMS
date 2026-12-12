@@ -144,8 +144,10 @@ export function LecturesScreen({
               const saved = submissions.find(
                 (s) => s.assignment_id === String(item.id),
               );
+              const coding = item.kind === "coding";
+              const href = `#${assignmentPath(currentSubjectCode, selected.id, item.id)}`;
               const status = saved?.score
-                ? item.kind === "coding"
+                ? coding
                   ? "Accepted"
                   : "Graded"
                 : saved
@@ -153,7 +155,20 @@ export function LecturesScreen({
                   : "Pending";
               return (
                 <div key={item.id}>
-                  <div className="assignment-row">
+                  <div
+                    className={
+                      coding
+                        ? "assignment-row lecture-coding-row"
+                        : "assignment-row"
+                    }
+                  >
+                    {coding && (
+                      <a className="btn btn-primary" href={href}>
+                        {saved?.score
+                          ? `View solution · ${saved.score}`
+                          : "Solve coding challenge"}
+                      </a>
+                    )}
                     <div>
                       <p className="eyebrow">
                         {index + 1} ·{" "}
@@ -162,10 +177,7 @@ export function LecturesScreen({
                           : "Written"}
                       </p>
                       <h4>
-                        <a
-                          className="lecture-assignment-link"
-                          href={`#${assignmentPath(currentSubjectCode, selected.id, item.id)}`}
-                        >
+                        <a className="lecture-assignment-link" href={href}>
                           {item.title}
                         </a>
                       </h4>
@@ -178,7 +190,7 @@ export function LecturesScreen({
                     </div>
                     <Badge tone={saved ? "success" : "warning"}>{status}</Badge>
                   </div>
-                  <AssignmentSubmission key={item.id} assignment={item} />
+                  {!coding && <AssignmentSubmission assignment={item} />}
                 </div>
               );
             })}
