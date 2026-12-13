@@ -24,7 +24,7 @@ use tokio::{
 
 use crate::keychain::{SessionVault, StoredSession};
 
-const DEFAULT_API_URL: &str = "http://127.0.0.1:3001";
+const DEFAULT_API_URL: &str = "https://vedam-lms-api.vercel.app";
 const SYNC_POLL_INTERVAL: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
