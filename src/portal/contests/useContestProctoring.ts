@@ -400,6 +400,21 @@ export function useContestProctoring({
     }
   }, [isProctored]);
 
+  const openScreenSettings = useCallback(async () => {
+    if (!isProctored) return;
+    try {
+      await invoke("lms_proctor_open_screen_settings");
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setScreenError(
+        extractError(
+          err,
+          "Open System Settings -> Privacy & Security -> Screen & System Audio Recording.",
+        ),
+      );
+    }
+  }, [isProctored]);
+
   const enterFullscreen = useCallback(async () => {
     if (!isProctored) return;
     setFullscreenBusy(true);
@@ -772,6 +787,7 @@ export function useContestProctoring({
     screenReady,
     screenError,
     verifyScreenCapture,
+    openScreenSettings,
     isFullscreen,
     fullscreenBusy,
     enterFullscreen,

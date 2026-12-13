@@ -13,7 +13,8 @@
     "test": "cargo test --workspace -- --test-threads=1 && node --test tests/*.test.mjs",
     "dev:web": "vite",
     "desktop:dev": "tauri dev",
-    "desktop:build": "CI=true tauri build"
+    "desktop:build": "CI=true tauri build",
+    "desktop:install": "bash scripts/install-macos-app.sh"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.1",

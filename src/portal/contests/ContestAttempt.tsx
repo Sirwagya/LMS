@@ -269,6 +269,15 @@ export function ContestAttempt({ id }: { id: string }) {
                     >
                       {proctor.screenReady ? "Re-verify screen capture" : "Verify screen capture"}
                     </button>
+                    {proctor.screenError && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => void proctor.openScreenSettings()}
+                      >
+                        Open Screen Settings
+                      </button>
+                    )}
                   </div>
                 </div>
 

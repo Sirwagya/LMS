@@ -365,44 +365,71 @@ pub async fn lms_proctor_get_fullscreen(window: tauri::WebviewWindow) -> Result<
     window.is_fullscreen().map_err(|e| e.to_string())
 }
 
+#[cfg(target_os = "macos")]
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGPreflightScreenCaptureAccess() -> bool;
+    fn CGRequestScreenCaptureAccess() -> bool;
+}
+
+#[tauri::command]
+pub async fn lms_proctor_open_screen_settings() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let status = tokio::process::Command::new("/usr/bin/open")
+            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+            .status()
+            .await
+            .map_err(|e| format!("Failed to open System Settings: {e}"))?;
+        if !status.success() {
+            return Err("Unable to open System Settings -> Screen Recording.".to_string());
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("Screen recording settings shortcut is supported only on macOS.".to_string())
+    }
+}
+
 #[tauri::command]
 pub async fn lms_proctor_capture_screen() -> Result<ScreenCaptureResult, String> {
     #[cfg(target_os = "macos")]
     {
-        const CAPTURE_ERR: &str = "Screen capture failed. Allow Screen Recording for Vedam LMS in macOS System Settings -> Privacy & Security -> Screen Recording.";
+        const CAPTURE_ERR: &str = "Screen capture failed. Allow Screen Recording for Vedam LMS in macOS System Settings -> Privacy & Security -> Screen & System Audio Recording (if already toggled ON, toggle it OFF and back ON, then click Verify screen capture).";
 
         let temp_file = TempCaptureFile(TempCaptureFile::new_jpg());
         let mut cmd = tokio::process::Command::new("/usr/sbin/screencapture");
-        cmd.arg("-x")
+        cmd.arg("-m")
+            .arg("-x")
             .arg("-t")
             .arg("jpg")
             .arg(&temp_file.0)
             .kill_on_drop(true);
 
-        let output = match tokio::time::timeout(Duration::from_secs(5), cmd.output()).await {
-            Ok(Ok(output)) => output,
-            _ => {
-                let _ = tokio::fs::remove_file(&temp_file.0).await;
-                return Err(CAPTURE_ERR.to_string());
+        let output = tokio::time::timeout(Duration::from_secs(5), cmd.output()).await;
+        let captured = match output {
+            Ok(Ok(out)) if out.status.success() => {
+                tokio::fs::read(&temp_file.0).await.unwrap_or_default()
             }
+            _ => Vec::new(),
         };
-
-        if !output.status.success() {
-            let _ = tokio::fs::remove_file(&temp_file.0).await;
-            return Err(CAPTURE_ERR.to_string());
-        }
-
-        let bytes = tokio::fs::read(&temp_file.0).await.unwrap_or_default();
         let _ = tokio::fs::remove_file(&temp_file.0).await;
 
-        if bytes.is_empty() {
+        if captured.is_empty() {
+            let _ = tokio::task::spawn_blocking(|| unsafe {
+                if !CGPreflightScreenCaptureAccess() {
+                    let _ = CGRequestScreenCaptureAccess();
+                }
+            })
+            .await;
             return Err(CAPTURE_ERR.to_string());
         }
 
         Ok(ScreenCaptureResult {
             content_type: "image/jpeg".to_string(),
-            data_base64: encode_base64(&bytes),
-            byte_size: bytes.len(),
+            data_base64: encode_base64(&captured),
+            byte_size: captured.len(),
         })
     }
     #[cfg(not(target_os = "macos"))]
