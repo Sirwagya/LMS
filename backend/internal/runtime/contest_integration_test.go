@@ -225,6 +225,7 @@ func TestContestMigrationRollbackOnDisposableDB(t *testing.T) {
 		"assessment_leaderboard_entries",
 		"assessment_student_reports",
 		"assessment_proctor_media",
+		"auth_sessions",
 	}
 
 	assertTables := func(wantExist bool) {
@@ -258,7 +259,7 @@ func TestContestMigrationRollbackOnDisposableDB(t *testing.T) {
 		t.Fatalf("initial Up failed: %v", err)
 	}
 	assertTables(true)
-	assertMigrationCount(11)
+	assertMigrationCount(12)
 
 	if err := migrations.Down(ctx, pool); err != nil {
 		t.Fatalf("Down failed: %v", err)
@@ -269,7 +270,7 @@ func TestContestMigrationRollbackOnDisposableDB(t *testing.T) {
 	if err := migrations.Up(ctx, pool); err != nil {
 		t.Fatalf("re-apply Up failed: %v", err)
 	}
-	assertMigrationCount(11)
+	assertMigrationCount(12)
 	assertTables(true)
 }
 

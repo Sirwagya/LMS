@@ -58,6 +58,9 @@ func (a *api) evaluate(w http.ResponseWriter, r *http.Request) error {
 	}
 	job := redisadapter.GradingJob{ID: uuid.NewString(), UserID: actor(r).UserID, AssignmentID: id, Language: language, Source: source}
 	if action == "submit" && strings.HasPrefix(r.URL.Path, "/api/v1/") && r.Header.Get("Prefer") == "respond-async" {
+		if a.Queue == nil {
+			return problem(503, "Async coding queue is unavailable in serverless mode.")
+		}
 		err := a.Queue.Enqueue(r.Context(), job)
 		if errors.Is(err, redisadapter.ErrQueueFull) || errors.Is(err, redisadapter.ErrJobPending) {
 			return problem(429, err.Error())
@@ -69,6 +72,9 @@ func (a *api) evaluate(w http.ResponseWriter, r *http.Request) error {
 		w.Header().Set("Preference-Applied", "respond-async")
 		writeJSON(w, 202, map[string]string{"id": job.ID, "status": "queued"})
 		return nil
+	}
+	if a.Redis == nil {
+		return problem(503, "Local coding execution requires Redis.")
 	}
 	result, err := a.Coding.Run(r.Context(), job, custom, action == "submit")
 	var unavailable grader.Unavailable
@@ -97,6 +103,9 @@ func (a *api) history(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 func (a *api) gradingJob(w http.ResponseWriter, r *http.Request) error {
+	if a.Queue == nil {
+		return problem(503, "Grading queue unavailable.")
+	}
 	id := r.PathValue("id")
 	if _, err := uuid.Parse(id); err != nil {
 		return problem(404, "Grading job not found.")
