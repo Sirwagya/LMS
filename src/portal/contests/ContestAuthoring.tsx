@@ -18,6 +18,10 @@ import { contestTime, newQuestion, type ContestDraft, type ContestPage, type Con
 import { useContestFeatures } from "./useContestsEnabled";
 
 type Editor = { draft: ContestDraft; initialDraft: ContestDraft; record?: ContestRecord };
+type ConfirmAction =
+  | { kind: "publish" }
+  | { kind: "cancel" }
+  | { kind: "discard"; onConfirm: () => void };
 
 type ResultRelease = {
   version: number;
@@ -87,6 +91,7 @@ export function ContestAuthoring() {
   const [preview, setPreview] = useState(false);
   const [integrityOpen, setIntegrityOpen] = useState(false);
   const [resultsOpen, setResultsOpen] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
   const { integrityEnabled, resultsEnabled } = useContestFeatures();
 
   useEffect(() => {
@@ -127,6 +132,7 @@ export function ContestAuthoring() {
           draft: { ...draft, opensAt: openDate.toISOString(), closesAt: closeDate.toISOString() },
         });
       setEditor(editorFor(saved));
+      setConfirmAction(null);
       setMessage("Draft saved.");
       setVersion((value) => value + 1);
     });
@@ -139,6 +145,7 @@ export function ContestAuthoring() {
       await api(`${path}/${action}`, "POST", { revision: record.revision, reason });
       setVersion((value) => value + 1);
       setEditor(null);
+      setConfirmAction(null);
       setIntegrityOpen(false);
       setResultsOpen(false);
       setReason("");
@@ -151,19 +158,72 @@ export function ContestAuthoring() {
   const dirty = editor && JSON.stringify(editor.draft) !== JSON.stringify(editor.initialDraft);
   const readOnly = record !== undefined && record.status !== "draft";
 
+  function openBlankEditor() {
+    setEditor(editorFor());
+    setConfirmAction(null);
+    setPreview(false);
+    setIntegrityOpen(false);
+    setResultsOpen(false);
+    setError("");
+    setMessage("");
+    setReason("");
+  }
+
+  function openContestDetail(contestId: string) {
+    void perform(async () => {
+      const detail = await api<ContestRecord>(`/staff/contests/${contestId}`);
+      setEditor(editorFor(detail));
+      setConfirmAction(null);
+      setPreview(false);
+      setIntegrityOpen(false);
+      setResultsOpen(false);
+      setReason("");
+    });
+  }
+
+  function requestOrDiscard(proceed: () => void) {
+    if (dirty) {
+      setConfirmAction({ kind: "discard", onConfirm: proceed });
+      return;
+    }
+    proceed();
+  }
+
   return (
     <section className="screen">
       <div className="panel panel-padding">
         <div className="inline-actions">
           <button className="btn btn-primary" type="button" disabled={busy} onClick={() => {
-            if (dirty && !window.confirm("Discard unsaved contest edits?")) return;
-            setEditor(editorFor());
-            setPreview(false);
-            setIntegrityOpen(false);
-            setResultsOpen(false);
-            setError(""); setMessage(""); setReason("");
+            requestOrDiscard(openBlankEditor);
           }}>New contest</button>
         </div>
+        {confirmAction?.kind === "discard" && (
+          <div className="contest-schedule-summary is-invalid mt-3" role="status">
+            <p>You have unsaved contest edits. Discard them?</p>
+            <div className="inline-actions mt-2">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy}
+                onClick={() => {
+                  const next = confirmAction.onConfirm;
+                  setConfirmAction(null);
+                  next();
+                }}
+              >
+                Discard changes
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={busy}
+                onClick={() => setConfirmAction(null)}
+              >
+                Keep editing
+              </button>
+            </div>
+          </div>
+        )}
         {error && <p role="alert" className="mt-3">{error}</p>}
         {message && <p role="status" className="mt-3">{message}</p>}
         {!page && !error && <p role="status">Loading contests…</p>}
@@ -172,15 +232,7 @@ export function ContestAuthoring() {
           {page?.items.map((contest) => (
             <li key={contest.id}>
               <button className="text-link" type="button" disabled={busy} onClick={() => {
-                if (dirty && !window.confirm("Discard unsaved contest edits?")) return;
-                void perform(async () => {
-                  const detail = await api<ContestRecord>(`/staff/contests/${contest.id}`);
-                  setEditor(editorFor(detail));
-                  setPreview(false);
-                  setIntegrityOpen(false);
-                  setResultsOpen(false);
-                  setReason("");
-                });
+                requestOrDiscard(() => openContestDetail(contest.id));
               }}>{contest.title}</button>
               <p className="muted">{contest.status} · {contestTime(contest.opensAt)}</p>
             </li>
@@ -292,22 +344,81 @@ export function ContestAuthoring() {
             </fieldset>
           </form>
           {record?.status === "draft" && (
-            <div className="mt-4">
-              {dirty && <p className="muted">Save changes before publishing.</p>}
-              <button className="btn btn-secondary" type="button" disabled={busy || !!dirty || draft.questions.length === 0 || draft.studentIds.length === 0} onClick={() => {
-                if (window.confirm("Publish this contest? The saved questions and roster will be locked.")) void transition("publish", record);
-              }}>Publish contest</button>
+            <div className="mt-4 space-y-2">
+              <p className="muted">
+                {dirty
+                  ? "Save changes before publishing."
+                  : "Draft — students cannot see this contest until you publish it."}
+              </p>
+              {confirmAction?.kind === "publish" ? (
+                <div className="contest-schedule-summary" role="status">
+                  <p>
+                    <strong>Publish this contest?</strong> The saved questions and roster will be locked for eligible students.
+                  </p>
+                  <div className="inline-actions mt-2">
+                    <button
+                      className="btn btn-primary"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void transition("publish", record)}
+                    >
+                      Confirm publish
+                    </button>
+                    <button
+                      className="btn btn-secondary"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setConfirmAction(null)}
+                    >
+                      Keep as draft
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  disabled={busy || !!dirty || draft.questions.length === 0 || draft.studentIds.length === 0}
+                  onClick={() => setConfirmAction({ kind: "publish" })}
+                >
+                  Publish contest
+                </button>
+              )}
             </div>
           )}
           {record && record.status !== "cancelled" && (
             <form className="portal-form mt-4" onSubmit={(e) => {
               e.preventDefault();
-              if (window.confirm("Cancel this contest?")) void transition("cancel", record);
+              setConfirmAction({ kind: "cancel" });
             }}>
               <label>Cancellation reason
                 <input required maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
               </label>
-              <button className="btn btn-secondary" disabled={busy || !reason.trim()}>Cancel contest</button>
+              {confirmAction?.kind === "cancel" ? (
+                <div className="contest-schedule-summary is-invalid" role="status">
+                  <p>Cancel this contest? Students will no longer be able to take it.</p>
+                  <div className="inline-actions mt-2">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={busy || !reason.trim()}
+                      onClick={() => void transition("cancel", record)}
+                    >
+                      Confirm cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={busy}
+                      onClick={() => setConfirmAction(null)}
+                    >
+                      Keep contest
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button className="btn btn-secondary" disabled={busy || !reason.trim()}>Cancel contest</button>
+              )}
             </form>
           )}
         </section>
