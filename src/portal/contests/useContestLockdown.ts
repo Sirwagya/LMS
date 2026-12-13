@@ -168,6 +168,7 @@ export function useContestLockdown(
     const blockPaste = (event: Event) => {
       event.preventDefault();
       event.stopImmediatePropagation();
+      if (event.target instanceof HTMLInputElement && event.target.hasAttribute("data-contest-wifi-password")) return;
       const now = Date.now();
       if (now - lastPasteAt.current < PASTE_DEBOUNCE_MS) return;
       lastPasteAt.current = now;

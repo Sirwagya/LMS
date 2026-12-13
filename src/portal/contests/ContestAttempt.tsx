@@ -3,11 +3,13 @@ import { api, transport } from "../api";
 import { useSession } from "../session";
 import { CodeEditor } from "../coding/CodeEditor";
 import type { Language } from "../coding/types";
+import { ContestWifiRecovery } from "./ContestWifiRecovery";
 import { contestTime } from "./types";
 import { useContestAttempt, type Answer, type CodingSubmission, type Question } from "./useContestAttempt";
 import { useContestIntegrity } from "./useContestIntegrity";
 import { useContestLockdown } from "./useContestLockdown";
 import { useContestProctoring } from "./useContestProctoring";
+import { useContestWifiPermission } from "./useContestWifiPermission";
 import { useContestFeatures } from "./useContestsEnabled";
 import "./contestAttempt.css";
 
@@ -72,7 +74,12 @@ export function ContestAttempt({ id }: { id: string }) {
   const [confirmedWarnings, setConfirmedWarnings] = useState(0);
   const [autoSubmitted, setAutoSubmitted] = useState(false);
   const { integrityEnabled } = useContestFeatures();
-  const { view, answers, dirty, saving, busy, localDurable, error, sizeError, remaining, open, flush, edit, submitCode, submittingCode, codeError } = useContestAttempt(id, user.id);
+  const proctoredDesktop = integrityEnabled && transport.isDesktop;
+  const {
+    view, answers, dirty, saving, busy, localDurable, error, sizeError, remaining, open, flush, edit,
+    submitCode, submittingCode, codeError, reconnect, serverReachable, checkingConnection,
+  } = useContestAttempt(id, user.id, proctoredDesktop);
+  const wifiPermission = useContestWifiPermission(proctoredDesktop && view?.state === "ready");
   const integrity = useContestIntegrity({
     contestId: id,
     userId: user.id,
@@ -94,7 +101,6 @@ export function ContestAttempt({ id }: { id: string }) {
     ready: view?.state === "ready",
     onProctorEvent: integrity.recordProctorEvent,
   });
-  const proctoredDesktop = integrityEnabled && transport.isDesktop;
   const lockdown = useContestLockdown(
     proctoredDesktop, view?.state === "active",
     Math.max(confirmedWarnings, view?.lockdownWarnings ?? 0),
@@ -139,7 +145,10 @@ export function ContestAttempt({ id }: { id: string }) {
               if (window.confirm("Replace unsynced edits on this device with the server’s saved answers?")) void open("state", true);
             }}>Reload server answers</button>
           ) : (
-            <button className="btn btn-secondary" disabled={busy || saving} onClick={() => void open("state")}>Reconnect</button>
+            <button className="btn btn-secondary" disabled={busy || saving || checkingConnection} onClick={() => {
+              if (view?.state === "active") reconnect();
+              else void open("state");
+            }}>Reconnect to LMS</button>
           )}
         </div>
       )}
@@ -307,6 +316,28 @@ export function ContestAttempt({ id }: { id: string }) {
                     </button>
                   </div>
                 </div>
+                <div className="contest-proctor-step">
+                  <div className="contest-proctor-step-head">
+                    <div>
+                      <strong>Wi-Fi recovery (optional)</strong>
+                      <p className="muted">macOS uses Location Services permission to list nearby Wi-Fi networks and phone hotspots.</p>
+                      {wifiPermission.permission === "unavailable" && (
+                        <p className="muted">Allow Vedam LMS under System Settings → Privacy &amp; Security → Location Services before starting.</p>
+                      )}
+                      {wifiPermission.error && <p className="contest-proctor-error" role="alert">{wifiPermission.error}</p>}
+                    </div>
+                    <span className={`contest-badge ${wifiPermission.permission === "available" ? "is-ok" : ""}`}>
+                      {wifiPermission.permission === "available" ? "Wi-Fi discovery ready" : "Permission needed"}
+                    </span>
+                  </div>
+                  {wifiPermission.permission !== "available" && (
+                    <div className="contest-proctor-actions">
+                      <button type="button" className="btn btn-secondary" disabled={wifiPermission.requesting} onClick={wifiPermission.request}>
+                        {wifiPermission.requesting ? "Waiting for macOS…" : wifiPermission.permission === "unavailable" ? "Recheck permission" : "Allow Wi-Fi discovery"}
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             </section>
           )}
@@ -316,7 +347,7 @@ export function ContestAttempt({ id }: { id: string }) {
           {view.state === "ready" ? (
             <button
               className="btn btn-primary"
-              disabled={busy || lockdown.busy || (proctoredDesktop && !proctor.allChecksPassed)}
+              disabled={busy || lockdown.busy || wifiPermission.requesting || (proctoredDesktop && !proctor.allChecksPassed)}
               onClick={async () => { if (await lockdown.prepare(true)) await open("start"); }}
             >
               Start contest
@@ -385,6 +416,14 @@ export function ContestAttempt({ id }: { id: string }) {
               </div>
             ) : null}
           </div>
+          {proctoredDesktop && (
+            <ContestWifiRecovery
+              serverReachable={serverReachable}
+              checkingConnection={checkingConnection}
+              reconnect={reconnect}
+              restricted={proctor.lockdownViolation || lockdown.closing || !!lockdown.activeWarning}
+            />
+          )}
           {sizeError && <p role="alert">{sizeError}</p>}
           {proctoredDesktop && lockdown.warnings > 0 && (
             <div className="contest-banner" role="alert">

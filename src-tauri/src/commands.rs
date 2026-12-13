@@ -840,6 +840,12 @@ impl DesktopCore {
         if status == StatusCode::UNAUTHORIZED {
             return Err(ProxyFailure::Unauthorized);
         }
+        if status.is_server_error() && path.ends_with("/attempt") && is_contest_native_path(path) {
+            let msg = extract_api_error(resp).await;
+            return Err(ProxyFailure::Connectivity(format!(
+                "Server unavailable: {msg}"
+            )));
+        }
         if matches!(
             status,
             StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT

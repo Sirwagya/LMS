@@ -1,4 +1,6 @@
 mod commands;
+#[cfg(target_os = "macos")]
+mod contest_wifi;
 pub mod keychain;
 mod proctor;
 
@@ -165,6 +167,12 @@ pub fn run() {
             lms_proctor_get_fullscreen,
             lms_proctor_capture_screen,
             lms_proctor_open_screen_settings,
+            #[cfg(target_os = "macos")]
+            contest_wifi::lms_contest_wifi_permission,
+            #[cfg(target_os = "macos")]
+            contest_wifi::lms_contest_wifi_scan,
+            #[cfg(target_os = "macos")]
+            contest_wifi::lms_contest_wifi_join,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Vedam LMS desktop shell");

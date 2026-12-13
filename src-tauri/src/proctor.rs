@@ -742,6 +742,16 @@ thread_local! {
 }
 
 #[cfg(target_os = "macos")]
+pub(crate) fn contest_lockdown_active() -> bool {
+    LOCKDOWN_ACTIVE.with(|cell| cell.get())
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn contest_kiosk_active() -> bool {
+    contest_lockdown_active() && KIOSK_WINDOW_SAVED.with(|cell| cell.get().is_some())
+}
+
+#[cfg(target_os = "macos")]
 fn sync_presentation_options(ns_app: &objc2_app_kit::NSApplication) {
     use objc2_app_kit::NSApplicationPresentationOptions as Options;
 

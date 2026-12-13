@@ -92,7 +92,7 @@ function secondsUntil(deadline: number) {
   return Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
 }
 
-export function useContestAttempt(id: string, userId: string) {
+export function useContestAttempt(id: string, userId: string, watchConnection: boolean) {
   const storageKey = `lms:contest-work:${userId}:${id}`;
   const [deviceId] = useState(() => {
     if (!transport.isDesktop) return "";
@@ -113,12 +113,16 @@ export function useContestAttempt(id: string, userId: string) {
   const [busy, setBusy] = useState(false);
   const [localDurable, setLocalDurable] = useState(true);
   const [error, setError] = useState("");
+  const [serverReachable, setServerReachable] = useState<boolean | null>(null);
+  const [reconnectRequested, setReconnectRequested] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
   const [remaining, setRemaining] = useState(0);
   const current = useRef<Attempt | null>(null);
   const checkpoint = useRef<Checkpoint | null>(null);
   const inFlight = useRef(false);
   const expires = useRef(0);
   const mounted = useRef(false);
+  const connectionGeneration = useRef(0);
   const sizeError = sourceLimit(answers);
 
   const saveCheckpoint = useCallback((next: Checkpoint | null, saved: Answers = {}) => {
@@ -144,26 +148,38 @@ export function useContestAttempt(id: string, userId: string) {
 
   const request = useCallback(async (action: string, extra?: object, refreshFrom?: Attempt) => {
     const started = performance.now();
-    const result = await api<Attempt>(`/contests/${id}/attempt`, "POST", { action, deviceId, ...extra });
-    if (!mounted.current) return null;
-    if (refreshFrom && (inFlight.current || current.current !== refreshFrom)) return null;
-    const snapshot = refreshFrom && result.state === "active" && result.revision === refreshFrom.revision
-      ? { ...result, answers: refreshFrom.answers }
-      : result;
-    // A status-only poll leaves the active editing baseline to the write path.
-    if (refreshFrom && result.state === "active" && result.revision !== refreshFrom.revision) return null;
-    apply(snapshot, started);
-    return snapshot;
+    const generation = ++connectionGeneration.current;
+    const observesConnection = () => mounted.current && generation === connectionGeneration.current;
+    try {
+      const result = await api<Attempt>(`/contests/${id}/attempt`, "POST", { action, deviceId, ...extra });
+      if (!mounted.current) return null;
+      if (observesConnection()) setServerReachable(true);
+      if (refreshFrom && (inFlight.current || current.current !== refreshFrom || !observesConnection())) return null;
+      // A status-only poll leaves the active editing baseline to the write path.
+      if (refreshFrom && result.state === "active" && result.revision !== refreshFrom.revision) return null;
+      const snapshot = refreshFrom && result.state === "active" ? { ...result, answers: refreshFrom.answers } : result;
+      apply(snapshot, started);
+      return snapshot;
+    } catch (e) {
+      if (observesConnection() && (e as Error).message.startsWith("Server unavailable")) {
+        setServerReachable(false);
+      }
+      throw e;
+    }
   }, [apply, deviceId, id]);
 
-  const open = useCallback(async (action: Control, discard = false) => {
+  const open = useCallback(async (action: Control, discard = false, background = false) => {
     if (inFlight.current) return;
     inFlight.current = true;
-    setBusy(true);
-    setError("");
+    if (background) setReconnecting(true);
+    else {
+      setBusy(true);
+      setError("");
+    }
     try {
       const result = await request(action, { lease: current.current?.lease });
       if (!result) return;
+      setError("");
       const saved = result.answers ?? {};
       if (result.state === "active" && result.attemptId) {
         const local = discard ? null : checkpoint.current ?? readCheckpoint(storageKey);
@@ -187,7 +203,8 @@ export function useContestAttempt(id: string, userId: string) {
       setError((e as Error).message);
     } finally {
       inFlight.current = false;
-      setBusy(false);
+      if (background) setReconnecting(false);
+      else setBusy(false);
     }
   }, [request, saveCheckpoint, storageKey]);
 
@@ -273,8 +290,10 @@ export function useContestAttempt(id: string, userId: string) {
 
   const watchingGrade = view?.gradingStatus === "grading" ||
     !!view?.codingSubmissions?.some(({ status }) => status === "queued" || status === "judging");
+  const checkConnection = watchConnection && view?.state === "active" && serverReachable === true;
+  const recoveringConnection = view?.state === "active" && (serverReachable === false || reconnectRequested);
   useEffect(() => {
-    if (!watchingGrade) return;
+    if (recoveringConnection || (!watchingGrade && !checkConnection)) return;
     let polling = false;
     const timer = window.setInterval(async () => {
       const previous = current.current;
@@ -290,9 +309,9 @@ export function useContestAttempt(id: string, userId: string) {
       } finally {
         polling = false;
       }
-    }, 4000);
+    }, watchingGrade ? 4000 : 10_000);
     return () => window.clearInterval(timer);
-  }, [request, saveCheckpoint, watchingGrade]);
+  }, [checkConnection, recoveringConnection, request, saveCheckpoint, watchingGrade]);
 
   useEffect(() => {
     if (view?.state !== "active") return;
@@ -301,34 +320,43 @@ export function useContestAttempt(id: string, userId: string) {
   }, [view?.state]);
 
   useEffect(() => {
-    if (view?.state !== "active" || busy || saving || submittingCode || error) return;
+    if (view?.state !== "active" || busy || saving || submittingCode || reconnecting || error) return;
     if (remaining === 0) {
       const refresh = window.setTimeout(() => void open("state"), 500);
       return () => window.clearTimeout(refresh);
     }
-  }, [view, busy, saving, submittingCode, error, remaining, open]);
+  }, [view, busy, saving, submittingCode, reconnecting, error, remaining, open]);
 
   useEffect(() => {
-    if (view?.state !== "active" || !dirty || saving || busy || submittingCode || error || sizeError) return;
+    if (view?.state !== "active" || !dirty || saving || busy || submittingCode || reconnecting ||
+        reconnectRequested || serverReachable === false || error || sizeError) return;
     const timeout = window.setTimeout(() => {
       if (secondsUntil(expires.current) > 0) void flush(false);
     }, 850);
     return () => window.clearTimeout(timeout);
-  }, [view?.state, dirty, saving, busy, submittingCode, error, sizeError, flush]);
+  }, [view?.state, dirty, saving, busy, submittingCode, reconnecting, reconnectRequested, serverReachable, error, sizeError, flush]);
 
+  const reconnect = useCallback(() => {
+    if (current.current?.state !== "active") return;
+    connectionGeneration.current++;
+    setServerReachable(null);
+    setReconnectRequested(true);
+  }, []);
   useEffect(() => {
-    if (view?.state !== "active" || busy || saving || !error.startsWith("Server unavailable")) return;
-    const retry = window.setTimeout(() => void open("state"), 5000);
+    if (view?.state !== "active" || busy || saving || submittingCode || reconnecting ||
+        (!reconnectRequested && serverReachable !== false)) return;
+    const retry = window.setTimeout(() => {
+      if (inFlight.current) return;
+      setReconnectRequested(false);
+      void open("state", false, true);
+    }, reconnectRequested ? 0 : 5000);
     return () => window.clearTimeout(retry);
-  }, [view?.state, busy, saving, error, open]);
+  }, [view?.state, busy, saving, submittingCode, reconnecting, reconnectRequested, serverReachable, open]);
 
   useEffect(() => {
-    const reconnect = () => {
-      if (current.current?.state === "active") void open("state");
-    };
     window.addEventListener("online", reconnect);
     return () => window.removeEventListener("online", reconnect);
-  }, [open]);
+  }, [reconnect]);
 
   function edit(index: number, answer: Answer) {
     const draft = checkpoint.current;
@@ -339,6 +367,7 @@ export function useContestAttempt(id: string, userId: string) {
 
   return {
     view, answers, dirty, saving, busy, localDurable, error, sizeError, remaining,
-    open, flush, edit, submitCode, submittingCode, codeError,
+    open, flush, edit, submitCode, submittingCode, codeError, reconnect, serverReachable,
+    checkingConnection: reconnectRequested || reconnecting,
   };
 }
