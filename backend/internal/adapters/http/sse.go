@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	redisadapter "vedam/lms/internal/adapters/redis"
 )
 
@@ -48,12 +49,15 @@ func (a *api) events(w http.ResponseWriter, r *http.Request) error {
 		return problem(429, "Too many open event streams.")
 	}
 	defer release()
-	sub := a.Redis.Subscribe(ctx, redisadapter.EventChannel(session.UserID), redisadapter.EventChannel(""))
-	defer sub.Close()
-	if _, err := sub.Receive(ctx); err != nil {
-		return problem(503, "Event service unavailable.")
+	var messages <-chan *redis.Message
+	if a.Redis != nil {
+		sub := a.Redis.Subscribe(ctx, redisadapter.EventChannel(session.UserID), redisadapter.EventChannel(""))
+		defer sub.Close()
+		if _, err := sub.Receive(ctx); err != nil {
+			return problem(503, "Event service unavailable.")
+		}
+		messages = sub.Channel()
 	}
-	messages := sub.Channel()
 	conn := http.NewResponseController(w)
 	write := func(format string, args ...any) error {
 		_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))

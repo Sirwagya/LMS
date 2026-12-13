@@ -20,8 +20,7 @@ import (
 
 func (a *api) bootstrap(w http.ResponseWriter, r *http.Request) error {
 	session := actor(r)
-	key := redisadapter.BootstrapKey(session.UserID)
-	data, err := a.Cache.Load(r.Context(), key, []string{redisadapter.CatalogKey, key}, 5*time.Minute, func(ctx context.Context) (json.RawMessage, error) {
+	load := func(ctx context.Context) (json.RawMessage, error) {
 		user, err := a.Users.GetByID(ctx, session.UserID)
 		if err != nil {
 			return nil, err
@@ -31,7 +30,15 @@ func (a *api) bootstrap(w http.ResponseWriter, r *http.Request) error {
 			return nil, err
 		}
 		return result.MarshalJSONBytes()
-	})
+	}
+	var data json.RawMessage
+	var err error
+	if a.Cache == nil {
+		data, err = load(r.Context())
+	} else {
+		key := redisadapter.BootstrapKey(session.UserID)
+		data, err = a.Cache.Load(r.Context(), key, []string{redisadapter.CatalogKey, key}, 5*time.Minute, load)
+	}
 	if err != nil {
 		return err
 	}

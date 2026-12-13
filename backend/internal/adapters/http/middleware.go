@@ -253,6 +253,9 @@ func (a *api) idempotency(path string, next http.Handler) http.Handler {
 }
 
 func (a *api) limit(w http.ResponseWriter, r *http.Request, bucket, subject, message string, maximum int) error {
+	if a.Redis == nil {
+		return nil
+	}
 	retry, err := redisadapter.RateLimit(r.Context(), a.Redis, bucket, subject, maximum)
 	if err != nil {
 		return problem(503, "Rate limit service unavailable.")
