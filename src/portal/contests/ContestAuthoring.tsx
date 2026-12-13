@@ -2,6 +2,12 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEven
 import { api } from "../api";
 import { ContestIntegrityReview } from "./ContestIntegrityReview";
 import { ContestQuestionEditor } from "./ContestQuestions";
+import { ContestScheduleFields } from "./ContestScheduleFields";
+import {
+  defaultContestSchedule,
+  parseLocalDateTimeValue,
+  toLocalDateTimeValue,
+} from "./scheduleTime";
 import type { LeaderboardResponse } from "./ContestResults";
 import { RosterPicker } from "./RosterPicker";
 
@@ -11,7 +17,7 @@ const LazyLeaderboardTable = lazy(() =>
 import { contestTime, newQuestion, type ContestDraft, type ContestPage, type ContestRecord } from "./types";
 import { useContestFeatures } from "./useContestsEnabled";
 
-type Editor = { draft: ContestDraft; record?: ContestRecord };
+type Editor = { draft: ContestDraft; initialDraft: ContestDraft; record?: ContestRecord };
 
 type ResultRelease = {
   version: number;
@@ -55,16 +61,17 @@ function parseAttemptIds(raw: string): string[] {
 
 function localTime(value: string) {
   if (!value) return "";
-  const time = new Date(value);
-  return new Date(time.getTime() - time.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+  return toLocalDateTimeValue(new Date(value));
 }
 
 function editorFor(record?: ContestRecord): Editor {
+  const draft: ContestDraft = record
+    ? { ...record, opensAt: localTime(record.opensAt), closesAt: localTime(record.closesAt) }
+    : { title: "", instructions: "", ...defaultContestSchedule(), studentIds: [], questions: [] };
   return {
     record,
-    draft: record
-      ? { ...record, opensAt: localTime(record.opensAt), closesAt: localTime(record.closesAt) }
-      : { title: "", instructions: "", opensAt: "", closesAt: "", durationMinutes: 60, studentIds: [], questions: [] },
+    draft,
+    initialDraft: { ...draft },
   };
 }
 
@@ -112,10 +119,12 @@ export function ContestAuthoring() {
     if (!editor || busy) return;
     await perform(async () => {
       const { record, draft } = editor;
+      const openDate = parseLocalDateTimeValue(draft.opensAt) ?? new Date(draft.opensAt);
+      const closeDate = parseLocalDateTimeValue(draft.closesAt) ?? new Date(draft.closesAt);
       const saved = await api<ContestRecord>(record ? `/staff/contests/${record.id}` : "/staff/contests",
         record ? "PUT" : "POST", {
           revision: record?.revision,
-          draft: { ...draft, opensAt: new Date(draft.opensAt).toISOString(), closesAt: new Date(draft.closesAt).toISOString() },
+          draft: { ...draft, opensAt: openDate.toISOString(), closesAt: closeDate.toISOString() },
         });
       setEditor(editorFor(saved));
       setMessage("Draft saved.");
@@ -139,7 +148,7 @@ export function ContestAuthoring() {
 
   const draft = editor?.draft;
   const record = editor?.record;
-  const dirty = editor && JSON.stringify(editor.draft) !== JSON.stringify(editorFor(record).draft);
+  const dirty = editor && JSON.stringify(editor.draft) !== JSON.stringify(editor.initialDraft);
   const readOnly = record !== undefined && record.status !== "draft";
 
   return (
@@ -256,16 +265,13 @@ export function ContestAuthoring() {
                 Instructions and allowed resources
                 <textarea rows={4} maxLength={8000} value={draft.instructions} onChange={(e) => patch({ instructions: e.target.value })} />
               </label>
-              <p className="muted">Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}.</p>
-              <label>Opens
-                <input type="datetime-local" step={1} required value={draft.opensAt} onChange={(e) => patch({ opensAt: e.target.value })} />
-              </label>
-              <label>Closes
-                <input type="datetime-local" step={1} required value={draft.closesAt} onChange={(e) => patch({ closesAt: e.target.value })} />
-              </label>
-              <label>Attempt duration (minutes)
-                <input type="number" required min={1} max={720} value={draft.durationMinutes} onChange={(e) => patch({ durationMinutes: Number(e.target.value) })} />
-              </label>
+              <ContestScheduleFields
+                opensAt={draft.opensAt}
+                closesAt={draft.closesAt}
+                durationMinutes={draft.durationMinutes}
+                disabled={busy || readOnly}
+                onChange={patch}
+              />
               {readOnly ? <p>{draft.studentIds.length} eligible students</p> : (
                 <RosterPicker studentIds={draft.studentIds} onChange={(studentIds) => patch({ studentIds })} />
               )}
