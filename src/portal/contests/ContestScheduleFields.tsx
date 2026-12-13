@@ -228,7 +228,7 @@ export function ContestScheduleFields({
           <span className="contest-schedule-title">Opens</span>
           {!disabled && (
             <div className="contest-preset-row">
-              <button type="button" className="contest-preset-chip" onClick={() => applyStartPreset(0)}>Now</button>
+              <button type="button" className="contest-preset-chip" onClick={() => applyStartPreset(2)}>+2 min</button>
               <button type="button" className="contest-preset-chip" onClick={() => applyStartPreset(5)}>+5 min</button>
               <button type="button" className="contest-preset-chip" onClick={() => applyStartPreset(15)}>+15 min</button>
               <button type="button" className="contest-preset-chip" onClick={() => applyStartPreset(60)}>+1 hr</button>

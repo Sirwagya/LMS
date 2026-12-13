@@ -40,9 +40,9 @@ export function parseLocalDateTimeValue(value: string): Date | null {
   return Number.isNaN(fallback.getTime()) ? null : fallback;
 }
 
-/** Default new contest schedule: opens now, 2-hour availability window, 60-minute attempt. */
+/** Default new contest schedule: opens in 5 minutes, 2-hour availability window, 60-minute attempt. */
 export function defaultContestSchedule(now = currentMinute()): SchedulePatch {
-  const start = new Date(now.getTime());
+  const start = new Date(now.getTime() + 5 * 60_000);
   start.setSeconds(0, 0);
   const end = new Date(start.getTime() + 2 * 3_600_000);
   return {
