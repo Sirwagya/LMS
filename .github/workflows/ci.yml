@@ -154,4 +154,6 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Validate deployment compose file
-        run: docker compose -f deploy/docker-compose.yml --env-file deploy/env.example config >/dev/null
+        run: |
+          cp deploy/env.example deploy/.env
+          docker compose -f deploy/docker-compose.yml --env-file deploy/.env config >/dev/null

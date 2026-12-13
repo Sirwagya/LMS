@@ -156,6 +156,39 @@ impl Drop for ProcessGroupGuard {
     }
 }
 
+fn is_default_sandbox_read_path(path: &Path) -> bool {
+    const COVERED: &[&str] = &[
+        "/System",
+        "/usr",
+        "/Library/Java",
+        "/opt/homebrew",
+        "/private/preboot",
+        "/private/var/db/dyld",
+    ];
+    COVERED.iter().any(|prefix| path.starts_with(prefix))
+}
+
+fn toolchain_read_subpaths(program: &Path) -> String {
+    let mut roots = std::collections::BTreeSet::new();
+    for candidate in [Some(program.to_path_buf()), fs::canonicalize(program).ok()]
+        .into_iter()
+        .flatten()
+    {
+        if let Some(root) = candidate.parent().and_then(Path::parent) {
+            let normal_count = root
+                .components()
+                .filter(|c| matches!(c, std::path::Component::Normal(_)))
+                .count();
+            if normal_count >= 3 && !is_default_sandbox_read_path(root) {
+                let encoded = serde_json::to_string(&root.to_string_lossy().as_ref())
+                    .expect("toolchain root serializes to json string");
+                roots.insert(format!(" (subpath {encoded})"));
+            }
+        }
+    }
+    roots.into_iter().collect::<String>()
+}
+
 fn build_seatbelt_profile(
     sandbox_dir: &Path,
     runtime: &RuntimePaths,
@@ -171,13 +204,14 @@ fn build_seatbelt_profile(
     let dir_json = serde_json::to_string(&sandbox_dir.to_string_lossy().as_ref())
         .expect("path serializes to json string");
     let executable = serde_json::to_string(&spec.program).expect("program serializes");
+    let extra_read_subpaths = toolchain_read_subpaths(Path::new(&spec.program));
 
     format!(
         r#"(version 1)
 (deny default)
 (allow file-read-metadata)
 (allow file-map-executable)
-(allow file-read* (literal "/") (subpath "/System") (subpath "/usr") (subpath "/Library/Java") (subpath "/opt/homebrew") (subpath "/private/preboot") (subpath "/private/var/db/dyld"))
+(allow file-read* (literal "/") (subpath "/System") (subpath "/usr") (subpath "/Library/Java") (subpath "/opt/homebrew") (subpath "/private/preboot") (subpath "/private/var/db/dyld"){extra_read_subpaths})
 (allow file-read* {workspace_writes} (subpath {dir_json}))
 (allow file-read* file-write* (literal "/dev/null"))
 (allow file-read* (literal "/dev/random") (literal "/dev/urandom"))
@@ -536,7 +570,12 @@ fn exceeds_dir_quota(root: &Path) -> bool {
     false
 }
 
-fn set_limit(resource: libc::c_int, soft: u64, hard: u64) -> io::Result<()> {
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+type RlimitResource = libc::__rlimit_resource_t;
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+type RlimitResource = libc::c_int;
+
+fn set_limit(resource: RlimitResource, soft: u64, hard: u64) -> io::Result<()> {
     let rlim = libc::rlimit {
         rlim_cur: soft as libc::rlim_t,
         rlim_max: hard as libc::rlim_t,
