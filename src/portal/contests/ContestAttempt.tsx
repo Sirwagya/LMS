@@ -335,6 +335,11 @@ export function ContestAttempt({ id }: { id: string }) {
                       <button type="button" className="btn btn-secondary" disabled={wifiPermission.requesting} onClick={wifiPermission.request}>
                         {wifiPermission.requesting ? "Waiting for macOS…" : wifiPermission.permission === "unavailable" ? "Recheck permission" : "Allow Wi-Fi discovery"}
                       </button>
+                      {wifiPermission.permission === "unavailable" && (
+                        <button type="button" className="btn btn-secondary" onClick={wifiPermission.openSettings}>
+                          Open Location Settings
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

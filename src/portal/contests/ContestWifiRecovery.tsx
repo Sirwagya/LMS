@@ -26,25 +26,51 @@ type RecoveryProps = {
 
 export function ContestWifiRecovery({ serverReachable, checkingConnection, reconnect, restricted }: RecoveryProps) {
   const online = useSyncExternalStore(subscribeToNetwork, browserOnline);
+  const disconnected = !online || serverReachable === false;
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState<"scan" | "join" | null>(null);
   const [scan, setScan] = useState<WifiScan | null>(null);
   const [selected, setSelected] = useState<WifiNetwork | null>(null);
   const [joined, setJoined] = useState(false);
+  const [hadOutage, setHadOutage] = useState(false);
+  const [dismissedForOutage, setDismissedForOutage] = useState(false);
   const [error, setError] = useState("");
+  const autoOpenedOutage = useRef(false);
   const button = useRef<HTMLButtonElement>(null);
   const options = useRef<HTMLDivElement>(null);
   const passwordInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!joined || !serverReachable || checkingConnection) return;
+    if (!disconnected || restricted) return;
     const frame = window.requestAnimationFrame(() => {
-      if (options.current?.contains(document.activeElement)) button.current?.focus();
-      setExpanded(false);
-      setJoined(false);
+      setHadOutage(true);
+      if (!autoOpenedOutage.current && !dismissedForOutage && !expanded) {
+        autoOpenedOutage.current = true;
+        setExpanded(true);
+        void scanNetworks();
+      }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [checkingConnection, joined, serverReachable]);
+  }, [disconnected, dismissedForOutage, expanded, restricted]);
+
+  useEffect(() => {
+    if (disconnected || !online || serverReachable !== true || checkingConnection) return;
+    if (!hadOutage && !joined && !dismissedForOutage && !autoOpenedOutage.current) return;
+    const frame = window.requestAnimationFrame(() => {
+      autoOpenedOutage.current = false;
+      setDismissedForOutage(false);
+      if (hadOutage || joined) {
+        if (options.current?.contains(document.activeElement)) button.current?.focus();
+        setExpanded(false);
+        setJoined(false);
+        setHadOutage(false);
+        setSelected(null);
+        setScan(null);
+        setError("");
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [checkingConnection, disconnected, dismissedForOutage, hadOutage, joined, online, serverReachable]);
 
   async function scanNetworks() {
     setBusy("scan");
@@ -98,9 +124,13 @@ export function ContestWifiRecovery({ serverReachable, checkingConnection, recon
           aria-controls={expanded ? "contest-wifi-options" : undefined}
           disabled={!!busy}
           onClick={() => {
-            setExpanded(!expanded);
-            if (!expanded) void scanNetworks();
-            else {
+            const nextExpanded = !expanded;
+            setExpanded(nextExpanded);
+            if (nextExpanded) {
+              setDismissedForOutage(false);
+              void scanNetworks();
+            } else {
+              if (disconnected) setDismissedForOutage(true);
               setSelected(null);
               setScan(null);
               setJoined(false);

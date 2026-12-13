@@ -170,6 +170,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             contest_wifi::lms_contest_wifi_permission,
             #[cfg(target_os = "macos")]
+            contest_wifi::lms_contest_wifi_open_location_settings,
+            #[cfg(target_os = "macos")]
             contest_wifi::lms_contest_wifi_scan,
             #[cfg(target_os = "macos")]
             contest_wifi::lms_contest_wifi_join,

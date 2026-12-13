@@ -1863,4 +1863,80 @@ mod tests {
         let unauth = restarted.request("/bootstrap", Some("GET"), None).await;
         assert_eq!(unauth.unwrap_err(), "Please sign in.");
     }
+
+    #[tokio::test]
+    async fn contest_attempt_5xx_maps_to_server_unavailable_connectivity_error() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let responses = [
+                ("503 Service Unavailable", json!({ "error": "maintenance" })),
+                ("500 Internal Server Error", json!({ "error": "db timeout" })),
+                ("500 Internal Server Error", json!({ "error": "boom" })),
+                ("400 Bad Request", json!({ "error": "invalid action" })),
+            ];
+            for (status, payload) in responses {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let _ = read_http_request(&mut stream).await.unwrap();
+                write_json_response(&mut stream, status, &payload).await;
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Arc::new(MemorySessionVault::default());
+        vault
+            .save(&StoredSession {
+                user_id: "student".into(),
+                role: "student".into(),
+                token: "native-test-token".into(),
+            })
+            .unwrap();
+        let core = DesktopCore::new(dir.path(), &url, vault, Arc::new(NoopEventSink)).unwrap();
+
+        let err_503 = core
+            .request(
+                "/contests/sample/attempt",
+                Some("POST"),
+                Some(json!({ "action": "state" })),
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            err_503.starts_with("Server unavailable: "),
+            "unexpected 503 error: {err_503}"
+        );
+
+        let err_500_attempt = core
+            .request(
+                "/contests/sample/attempt",
+                Some("POST"),
+                Some(json!({ "action": "state" })),
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            err_500_attempt.starts_with("Server unavailable: "),
+            "unexpected 500 contest attempt error: {err_500_attempt}"
+        );
+
+        let err_500_other = core
+            .request("/contests/sample/report", Some("GET"), None)
+            .await
+            .unwrap_err();
+        assert!(
+            !err_500_other.starts_with("Server unavailable: "),
+            "non-attempt path should preserve API error: {err_500_other}"
+        );
+
+        let err_400_attempt = core
+            .request(
+                "/contests/sample/attempt",
+                Some("POST"),
+                Some(json!({ "action": "state" })),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(err_400_attempt, "invalid action");
+
+        server.await.unwrap();
+    }
 }

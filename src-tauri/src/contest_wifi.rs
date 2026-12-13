@@ -33,7 +33,7 @@ pub(crate) enum WifiPermission {
     Unavailable,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WifiNetwork {
     name: String,
@@ -86,7 +86,16 @@ fn wifi_interface() -> Result<Retained<CWInterface>, String> {
     let interface = unsafe { CWWiFiClient::sharedWiFiClient().interface() }
         .ok_or("This Mac has no Wi-Fi interface.")?;
     if !unsafe { interface.powerOn() } {
-        return Err("Wi-Fi is turned off on this Mac.".into());
+        let admin_for_power = unsafe { interface.configuration() }
+            .is_some_and(|config| unsafe { config.requireAdministratorForPower() });
+        if !admin_for_power {
+            // SAFETY: Turning on the default Wi-Fi interface avoids failing when radio was toggled off.
+            let _ = unsafe { interface.setPower_error(true) };
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        if !unsafe { interface.powerOn() } {
+            return Err("Wi-Fi is turned off on this Mac.".into());
+        }
     }
     Ok(interface)
 }
@@ -95,6 +104,36 @@ fn supports_personal(network: &CWNetwork) -> bool {
     PERSONAL_SECURITY
         .iter()
         .any(|&security| unsafe { network.supportsSecurity(security) })
+}
+
+fn is_saved_personal_security(security: CWSecurity) -> bool {
+    security == CWSecurity::Personal
+        || security == CWSecurity::WPAPersonalMixed
+        || PERSONAL_SECURITY.contains(&security)
+}
+
+fn validate_join_input(name: &str, password: Option<&str>) -> Result<(), &'static str> {
+    if name.is_empty() || name.len() > 32 || password.is_some_and(|value| value.len() > 64) {
+        return Err("Check the Wi-Fi network name or password and try again.");
+    }
+    Ok(())
+}
+
+fn build_wifi_networks(
+    scanned_ssids: impl IntoIterator<Item = String>,
+    saved: &BTreeSet<String>,
+) -> Vec<WifiNetwork> {
+    let names: BTreeSet<_> = scanned_ssids
+        .into_iter()
+        .filter(|name| !name.is_empty())
+        .collect();
+    names
+        .into_iter()
+        .map(|name| WifiNetwork {
+            saved: saved.contains(&name),
+            name,
+        })
+        .collect()
 }
 
 fn saved_networks(config: Option<&CWConfiguration>) -> BTreeSet<String> {
@@ -107,8 +146,7 @@ fn saved_networks(config: Option<&CWConfiguration>) -> BTreeSet<String> {
         (0..profiles.count())
             .filter_map(|index| {
                 let profile = profiles.objectAtIndex(index);
-                let security = profile.security();
-                if security == CWSecurity::Personal || PERSONAL_SECURITY.contains(&security) {
+                if is_saved_personal_security(profile.security()) {
                     profile.ssid().map(|name| name.to_string())
                 } else {
                     None
@@ -152,6 +190,37 @@ pub(crate) async fn lms_contest_wifi_permission(
 }
 
 #[tauri::command]
+pub(crate) async fn lms_contest_wifi_open_location_settings(
+    app: AppHandle,
+    window: WebviewWindow,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Open Wi-Fi setup in the contest window.".into());
+    }
+    let (reply, result) = oneshot::channel();
+    app.run_on_main_thread(move || {
+        let allowed = !contest_lockdown_active();
+        let _ = reply.send(allowed);
+    })
+    .map_err(|_| "Could not check contest lockdown state.".to_string())?;
+    let allowed = result
+        .await
+        .map_err(|_| "Could not check contest lockdown state.".to_string())?;
+    if !allowed {
+        return Err("Location settings cannot be opened during an active contest.".into());
+    }
+    let status = tokio::process::Command::new("/usr/bin/open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")
+        .status()
+        .await
+        .map_err(|e| format!("Failed to open System Settings: {e}"))?;
+    if !status.success() {
+        return Err("Unable to open System Settings -> Location Services.".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub(crate) async fn lms_contest_wifi_scan(
     app: AppHandle,
     window: WebviewWindow,
@@ -173,20 +242,13 @@ pub(crate) async fn lms_contest_wifi_scan(
                 .map_err(|_| "Could not scan for nearby Wi-Fi networks. Try scanning again.")?;
             let connected = unsafe { interface.ssid() }.map(|name| name.to_string());
             let saved = saved_networks(unsafe { interface.configuration() }.as_deref());
-            let names: BTreeSet<_> = scan
-                .iter()
-                .filter(|network| supports_personal(network))
-                .filter_map(|network| unsafe { network.ssid() })
-                .map(|name| name.to_string())
-                .filter(|name| !name.is_empty())
-                .collect();
-            let networks = names
-                .into_iter()
-                .map(|name| WifiNetwork {
-                    saved: saved.contains(&name),
-                    name,
-                })
-                .collect();
+            let networks = build_wifi_networks(
+                scan.iter()
+                    .filter(|network| supports_personal(network))
+                    .filter_map(|network| unsafe { network.ssid() })
+                    .map(|name| name.to_string()),
+                &saved,
+            );
             Ok(WifiScan {
                 connected,
                 networks,
@@ -207,10 +269,7 @@ pub(crate) async fn lms_contest_wifi_join(
     if window.label() != "main" {
         return Err(KIOSK_REQUIRED.into());
     }
-    if name.is_empty() || name.len() > 32 || password.as_ref().is_some_and(|value| value.len() > 64)
-    {
-        return Err("Check the Wi-Fi network name or password and try again.".into());
-    }
+    validate_join_input(&name, password.as_deref()).map_err(str::to_string)?;
     check_kiosk(&app)?
         .await
         .map_err(|_| KIOSK_REQUIRED.to_string())??;
@@ -254,4 +313,91 @@ pub(crate) async fn lms_contest_wifi_join(
     })
     .await
     .map_err(|_| "Could not join the Wi-Fi network.".to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn location_allowed_matches_authorized_statuses() {
+        assert!(location_allowed(CLAuthorizationStatus::AuthorizedAlways));
+        #[allow(deprecated)]
+        {
+            assert!(location_allowed(CLAuthorizationStatus::Authorized));
+        }
+        assert!(location_allowed(CLAuthorizationStatus::AuthorizedWhenInUse));
+        assert!(!location_allowed(CLAuthorizationStatus::NotDetermined));
+        assert!(!location_allowed(CLAuthorizationStatus::Restricted));
+        assert!(!location_allowed(CLAuthorizationStatus::Denied));
+    }
+
+    #[test]
+    fn is_saved_personal_security_filters_personal_profiles_only() {
+        assert!(is_saved_personal_security(CWSecurity::Personal));
+        assert!(is_saved_personal_security(CWSecurity::WPAPersonalMixed));
+        assert!(is_saved_personal_security(CWSecurity::WPA2Personal));
+        assert!(is_saved_personal_security(CWSecurity::WPA3Personal));
+        assert!(is_saved_personal_security(CWSecurity::WPA3Transition));
+
+        assert!(!is_saved_personal_security(CWSecurity::None));
+        assert!(!is_saved_personal_security(CWSecurity::WEP));
+        assert!(!is_saved_personal_security(CWSecurity::WPA2Enterprise));
+        assert!(!is_saved_personal_security(CWSecurity::Unknown));
+    }
+
+    #[test]
+    fn validate_join_input_enforces_ssid_and_password_bounds() {
+        assert!(validate_join_input("CampusHotspot", None).is_ok());
+        assert!(validate_join_input("A", Some("")).is_ok());
+        assert!(validate_join_input(&"a".repeat(32), Some(&"p".repeat(64))).is_ok());
+
+        assert!(validate_join_input("", Some("password")).is_err());
+        assert!(validate_join_input(&"a".repeat(33), Some("password")).is_err());
+        assert!(validate_join_input("CampusHotspot", Some(&"p".repeat(65))).is_err());
+    }
+
+    #[test]
+    fn build_wifi_networks_deduplicates_sorts_and_marks_saved() {
+        let saved = BTreeSet::from(["iPhone".to_string(), "HomeNet".to_string()]);
+        let networks = build_wifi_networks(
+            vec![
+                "".to_string(),
+                "Zebra".to_string(),
+                "iPhone".to_string(),
+                "Alpha".to_string(),
+                "iPhone".to_string(),
+            ],
+            &saved,
+        );
+        assert_eq!(
+            networks,
+            vec![
+                WifiNetwork {
+                    name: "Alpha".to_string(),
+                    saved: false,
+                },
+                WifiNetwork {
+                    name: "Zebra".to_string(),
+                    saved: false,
+                },
+                WifiNetwork {
+                    name: "iPhone".to_string(),
+                    saved: true,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn corewlan_shared_client_query_does_not_trap() {
+        autoreleasepool(|_| {
+            // SAFETY: Non-destructive read-only CoreWLAN interface query.
+            let interface = unsafe { CWWiFiClient::sharedWiFiClient().interface() };
+            if let Some(interface) = interface {
+                let _name = unsafe { interface.interfaceName() }.map(|s| s.to_string());
+                let _power = unsafe { interface.powerOn() };
+            }
+        });
+    }
 }

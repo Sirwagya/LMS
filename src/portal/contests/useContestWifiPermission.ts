@@ -38,5 +38,10 @@ export function useContestWifiPermission(ready: boolean) {
   return {
     permission, requesting, error,
     request: () => { setError(""); setRequesting(true); },
+    openSettings: () => {
+      setError("");
+      void invoke("lms_contest_wifi_open_location_settings")
+        .catch(() => setError("Could not open Location Services settings."));
+    },
   };
 }

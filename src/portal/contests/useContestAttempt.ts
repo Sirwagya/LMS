@@ -342,6 +342,11 @@ export function useContestAttempt(id: string, userId: string, watchConnection: b
     setServerReachable(null);
     setReconnectRequested(true);
   }, []);
+  const handleOffline = useCallback(() => {
+    if (current.current?.state !== "active") return;
+    connectionGeneration.current++;
+    setServerReachable(false);
+  }, []);
   useEffect(() => {
     if (view?.state !== "active" || busy || saving || submittingCode || reconnecting ||
         (!reconnectRequested && serverReachable !== false)) return;
@@ -355,8 +360,12 @@ export function useContestAttempt(id: string, userId: string, watchConnection: b
 
   useEffect(() => {
     window.addEventListener("online", reconnect);
-    return () => window.removeEventListener("online", reconnect);
-  }, [reconnect]);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", reconnect);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [handleOffline, reconnect]);
 
   function edit(index: number, answer: Answer) {
     const draft = checkpoint.current;
