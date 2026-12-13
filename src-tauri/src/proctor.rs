@@ -696,6 +696,51 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
+#[cfg(target_os = "macos")]
+async fn apply_lockdown_presentation(
+    app: &tauri::AppHandle,
+    enabled: bool,
+    clear_clipboard: bool,
+) -> Result<(), String> {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{
+        NSApplication, NSApplicationPresentationOptions as Options, NSPasteboard,
+    };
+
+    let (reply, result) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let Some(main) = MainThreadMarker::new() else {
+            let _ = reply.send(Err("Unable to configure contest lockdown.".to_string()));
+            return;
+        };
+        let app = NSApplication::sharedApplication(main);
+        PREVIOUS_PRESENTATION.with(|previous| {
+            if enabled {
+                let current = app.presentationOptions();
+                if previous.get().is_none() {
+                    previous.set(Some(current));
+                }
+                let mut options = current;
+                options.remove(Options::AutoHideDock | Options::AutoHideMenuBar);
+                options.insert(
+                    Options::HideDock | Options::HideMenuBar | Options::DisableProcessSwitching,
+                );
+                app.setPresentationOptions(options);
+                if clear_clipboard {
+                    NSPasteboard::generalPasteboard().clearContents();
+                }
+            } else if let Some(original) = previous.take() {
+                app.setPresentationOptions(original);
+            }
+        });
+        let _ = reply.send(Ok(()));
+    })
+    .map_err(|e| e.to_string())?;
+    result
+        .await
+        .map_err(|_| "Unable to configure contest lockdown.".to_string())?
+}
+
 #[tauri::command]
 pub async fn lms_proctor_lockdown(
     app: tauri::AppHandle,
@@ -704,47 +749,49 @@ pub async fn lms_proctor_lockdown(
 ) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        use objc2::MainThreadMarker;
-        use objc2_app_kit::{
-            NSApplication, NSApplicationPresentationOptions as Options, NSPasteboard,
-        };
-
-        let (reply, result) = tokio::sync::oneshot::channel();
-        app.run_on_main_thread(move || {
-            let Some(main) = MainThreadMarker::new() else {
-                let _ = reply.send(Err("Unable to configure contest lockdown.".to_string()));
-                return;
-            };
-            let app = NSApplication::sharedApplication(main);
-            PREVIOUS_PRESENTATION.with(|previous| {
-                if enabled {
-                    let current = app.presentationOptions();
-                    if previous.get().is_none() {
-                        previous.set(Some(current));
-                    }
-                    let mut options = current;
-                    options.remove(Options::AutoHideDock | Options::AutoHideMenuBar);
-                    options.insert(
-                        Options::HideDock | Options::HideMenuBar | Options::DisableProcessSwitching,
-                    );
-                    app.setPresentationOptions(options);
-                    if clear_clipboard {
-                        NSPasteboard::generalPasteboard().clearContents();
-                    }
-                } else if let Some(original) = previous.take() {
-                    app.setPresentationOptions(original);
-                }
-            });
-            let _ = reply.send(Ok(()));
-        })
-        .map_err(|e| e.to_string())?;
-        result
-            .await
-            .map_err(|_| "Unable to configure contest lockdown.".to_string())?
+        apply_lockdown_presentation(&app, enabled, clear_clipboard).await
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (app, enabled, clear_clipboard);
         Err("Contest lockdown requires macOS.".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn lms_proctor_enforce_return(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<bool, String> {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(external_apps) = list_apps_macos().await
+            && !external_apps.is_empty()
+        {
+            for ext in &external_apps {
+                quit_app_macos(ext).await;
+            }
+            tokio::time::sleep(Duration::from_millis(350)).await;
+        }
+
+        let mut activate = tokio::process::Command::new("osascript");
+        activate
+            .arg("-e")
+            .arg("tell application id \"com.vedam.lms\" to activate")
+            .kill_on_drop(true);
+        let _ = tokio::time::timeout(Duration::from_secs(2), activate.output()).await;
+
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_fullscreen(true);
+        let _ = window.set_focus();
+        let _ = apply_lockdown_presentation(&app, true, false).await;
+
+        Ok(window.is_fullscreen().unwrap_or(false))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, window);
+        Ok(true)
     }
 }

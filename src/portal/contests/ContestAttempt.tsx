@@ -99,6 +99,11 @@ export function ContestAttempt({ id }: { id: string }) {
     proctoredDesktop, view?.state === "active",
     Math.max(confirmedWarnings, view?.lockdownWarnings ?? 0),
     (reason) => integrity.recordProctorEvent("lockdown.warning", { reason }),
+    proctor.openApps.length > 0,
+    () => {
+      void proctor.refreshApps();
+      void proctor.enterFullscreen();
+    },
   );
   useEffect(() => {
     if (!autoSubmitted || view?.state !== "active" || busy || saving || submittingCode) return;
@@ -387,7 +392,44 @@ export function ContestAttempt({ id }: { id: string }) {
               <p>{lockdown.closing ? "Closing the attempt. Waiting for the server receipt." : lockdown.notice}</p>
             </div>
           )}
-          {proctoredDesktop && proctor.lockdownViolation && (
+          {proctoredDesktop && lockdown.activeWarning && !lockdown.closing && (
+            <div
+              className="contest-lockdown-overlay"
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="contest-warning-title"
+            >
+              <div className="contest-lockdown-card">
+                <span className="contest-badge is-warn">
+                  Rule Violation · Warning {lockdown.warnings} of 3
+                </span>
+                <h2 id="contest-warning-title">
+                  {lockdown.activeWarning.reason === "paste_blocked"
+                    ? "Copy & paste is not allowed during this contest"
+                    : "Do not switch screens or open other applications"}
+                </h2>
+                <p>
+                  You were brought back to the contest screen. Switching screens, exiting fullscreen,
+                  opening external applications, or pasting violates contest rules.
+                </p>
+                <p>
+                  <strong>Violation {lockdown.warnings} of 3</strong> —{" "}
+                  {3 - lockdown.warnings} warning{3 - lockdown.warnings === 1 ? "" : "s"} remaining.
+                  On the 3rd violation, your contest will be automatically submitted and flagged to faculty.
+                </p>
+                <div className="contest-proctor-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => lockdown.dismissWarning()}
+                  >
+                    I understand — Return to contest
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+          {proctoredDesktop && proctor.lockdownViolation && !lockdown.activeWarning && (
             <div
               className="contest-lockdown-overlay"
               role="dialog"
