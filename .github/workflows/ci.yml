@@ -152,6 +152,7 @@ jobs:
           "$PG_BIN/psql" -h 127.0.0.1 -p 5432 -U postgres -d postgres -c "CREATE USER lms WITH PASSWORD 'lms_local_dev';"
           "$PG_BIN/psql" -h 127.0.0.1 -p 5432 -U postgres -d postgres -c "CREATE DATABASE lms_test OWNER lms;"
           "$PG_BIN/psql" -h 127.0.0.1 -p 5432 -U postgres -d lms_test -c "CREATE EXTENSION IF NOT EXISTS pgcrypto; CREATE EXTENSION IF NOT EXISTS btree_gist;"
+      - run: cargo build --release -p lms-grader
       - run: node --test tests/lms.test.mjs
       - name: Stop PostgreSQL
         if: always()
