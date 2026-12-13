@@ -45,34 +45,48 @@ type Runtime struct {
 }
 
 func Open(ctx context.Context, config Config, log *slog.Logger) (*Runtime, error) {
-	opts, err := redis.ParseURL(config.RedisURL)
-	if err != nil {
-		return nil, err
+	var client *redis.Client
+	var cache *redisadapter.Cache
+	var queue *redisadapter.Queue
+	if strings.TrimSpace(config.RedisURL) != "" {
+		opts, err := redis.ParseURL(config.RedisURL)
+		if err != nil {
+			return nil, err
+		}
+		client = redis.NewClient(opts)
+		cache = redisadapter.NewCache(client)
+		queue = redisadapter.NewQueue(client)
 	}
 	db, err := pgxpool.New(ctx, config.DatabaseURL)
 	if err != nil {
+		if client != nil {
+			_ = client.Close()
+		}
 		return nil, err
 	}
 	if err := migrations.Up(ctx, db); err != nil {
 		db.Close()
+		if client != nil {
+			_ = client.Close()
+		}
 		return nil, err
 	}
-	client := redis.NewClient(opts)
 	tx := postgres.NewTxManager(db)
 	changes := postgres.NewSyncRepo(tx)
-	cache := redisadapter.NewCache(client)
 	var official grader.ContestJudge
 	if config.ContestJudgeURL != "" {
 		official = grader.NewRemoteContestJudge(config.ContestJudgeURL, config.ContestJudgeToken)
 	}
 	return &Runtime{contestJudge: official, Config: config, Log: log, DB: db, Redis: client, Tx: tx, Sync: changes, Cache: cache,
-		Queue: redisadapter.NewQueue(client),
+		Queue: queue,
 		Coding: &coding{tx: tx, changes: changes, cache: cache, client: client, bridge: grader.Binary{Path: config.Grader},
 			assignments: postgres.NewAssignmentRepo(tx), attempts: postgres.NewCodingAttemptRepo(tx), submissions: postgres.NewSubmissionRepo(tx), slots: make(chan struct{}, 2)},
 	}, nil
 }
 func (rt *Runtime) Close() {
-	_ = rt.Redis.Close()
+	if rt.Redis != nil {
+		_ = rt.Redis.Close()
+	}
 	rt.DB.Close()
 }
 func (rt *Runtime) Handler() (http.Handler, func(), error) {
@@ -97,14 +111,21 @@ func (rt *Runtime) Handler() (http.Handler, func(), error) {
 	id := uuid.NewString
 	bootstrap := workspace.NewBootstrapService(cat, schedule, notices, attendance, progress, subs, assignments, assignments, postgres.NewContestRepo(tx), invoices)
 	bootstrap.LoadCatalog = func(ctx context.Context) (workspace.CatalogSnapshot, error) {
-		key := redisadapter.CatalogKey
-		raw, err := rt.Cache.Load(ctx, key, []string{key}, workspace.CatalogTTL, func(ctx context.Context) (json.RawMessage, error) {
+		readDirect := func(ctx context.Context) (workspace.CatalogSnapshot, error) {
 			var snapshot workspace.CatalogSnapshot
 			err := tx.WithinReadSnapshot(ctx, func(ctx context.Context) error {
 				var err error
 				snapshot, err = bootstrap.ReadCatalog(ctx)
 				return err
 			})
+			return snapshot, err
+		}
+		if rt.Cache == nil {
+			return readDirect(ctx)
+		}
+		key := redisadapter.CatalogKey
+		raw, err := rt.Cache.Load(ctx, key, []string{key}, workspace.CatalogTTL, func(ctx context.Context) (json.RawMessage, error) {
+			snapshot, err := readDirect(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -137,10 +158,16 @@ func (rt *Runtime) Handler() (http.Handler, func(), error) {
 	if rt.Config.ContestResults && rt.Config.ContestAttempts && rt.Config.ContestAuthoring {
 		results = postgres.NewContestResultsRepo(rt.Tx)
 	}
+	var sessions httpadapter.SessionManager
+	if rt.Redis != nil {
+		sessions = redisadapter.NewSessions(rt.Redis, rt.Config.SessionTTL)
+	} else {
+		sessions = postgres.NewSessions(tx, rt.Config.SessionTTL)
+	}
 	return httpadapter.New(httpadapter.Dependencies{
 		ContestRepo: contestRepo, Contests: contests, ContestAttempts: attempts, ContestIntegrity: integrity, ContestResults: results,
-		Log: rt.Log, PingDB: rt.DB.Ping, Redis: rt.Redis, Sessions: redisadapter.NewSessions(rt.Redis, rt.Config.SessionTTL),
-		Cache: rt.Cache, CookieSecure: rt.Config.CookieSecure, PublicOrigin: rt.Config.PublicOrigin, TrustedProxies: rt.Config.TrustedProxies, Production: rt.Config.Production, SessionSliding: rt.Config.SessionSliding, SessionTTL: rt.Config.SessionTTL, Web: webFiles(rt.Config.Web),
+		Log: rt.Log, PingDB: rt.DB.Ping, Redis: rt.Redis, Sessions: sessions,
+		Cache: rt.Cache, CookieSecure: rt.Config.CookieSecure, PublicOrigin: rt.Config.PublicOrigin, TrustedProxies: rt.Config.TrustedProxies, Production: rt.Config.Production, AllowDemoLogin: rt.Config.AllowDemoLogin, SessionSliding: rt.Config.SessionSliding, SessionTTL: rt.Config.SessionTTL, Web: webFiles(rt.Config.Web),
 		Tx: tx, Users: users, Hasher: hasher, Catalog: cat, Notices: notices, Assignments: assignments, Submissions: subs,
 		Attendance: attendance, Discussions: discussions, Progress: progress, Invoices: invoices, Academic: postgres.NewAcademicRepo(tx), Sync: rt.Sync,
 		AssetMeta: assets, Assets: blob, Bootstrap: bootstrap,

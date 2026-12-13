@@ -26,7 +26,9 @@ func (a *api) health(w http.ResponseWriter, r *http.Request) error {
 	if a.PingDB(r.Context()) != nil {
 		db, status = "down", 503
 	}
-	if a.Redis.Ping(r.Context()).Err() != nil {
+	if a.Redis == nil {
+		redis = "disabled"
+	} else if a.Redis.Ping(r.Context()).Err() != nil {
 		redis, status = "down", 503
 	}
 	writeJSON(w, status, map[string]any{"ok": status == 200, "db": db, "redis": redis})
@@ -99,7 +101,7 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	u, err := a.Users.GetByEmail(ctx, email)
 	badLogin := problem(401, "Email or password is incorrect.")
-	if errors.Is(err, errs.ErrNotFound) || (a.Production && demoEmail(email)) {
+	if errors.Is(err, errs.ErrNotFound) || (a.Production && !a.AllowDemoLogin && demoEmail(email)) {
 		_, _, _ = a.Hasher.Verify(password, "$argon2id$v=19$m=65536,t=3,p=2$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
 		return badLogin
 	}
@@ -123,24 +125,24 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) error {
 	// Check the password again under a row lock before issuing the session. A
 	// concurrent password change can then revoke every session using the old hash.
 	var token string
-	if err := a.withCurrentPassword(ctx, u, replacement, func() error {
-		token, err = a.createSession(ctx, u)
+	if err := a.withCurrentPassword(ctx, u, replacement, func(txCtx context.Context) error {
+		token, err = a.createSession(txCtx, u)
 		return err
 	}, badLogin); err != nil {
 		return err
 	}
 	return a.signedIn(w, u, token, nativeAuth(r))
 }
-func (a *api) withCurrentPassword(ctx context.Context, u *iam.User, replacement string, fn func() error, mismatch error) error {
-	return a.Tx.WithinTx(ctx, func(ctx context.Context) error {
-		current, err := a.Users.UpdatePasswordIfCurrent(ctx, u.ID, u.PasswordHash, replacement)
+func (a *api) withCurrentPassword(ctx context.Context, u *iam.User, replacement string, fn func(context.Context) error, mismatch error) error {
+	return a.Tx.WithinTx(ctx, func(txCtx context.Context) error {
+		current, err := a.Users.UpdatePasswordIfCurrent(txCtx, u.ID, u.PasswordHash, replacement)
 		if err != nil {
 			return err
 		}
 		if !current {
 			return mismatch
 		}
-		return fn()
+		return fn(txCtx)
 	})
 }
 func (a *api) newUser(ctx context.Context, name, email, password string, role iam.Role) (*iam.User, error) {
@@ -236,11 +238,11 @@ func (a *api) password(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var token string
-	if err := a.withCurrentPassword(ctx, u, replacement, func() error {
-		if err := a.Sessions.RevokeAll(ctx, u.ID); err != nil {
+	if err := a.withCurrentPassword(ctx, u, replacement, func(txCtx context.Context) error {
+		if err := a.Sessions.RevokeAll(txCtx, u.ID); err != nil {
 			return problem(503, "Session service unavailable.")
 		}
-		token, err = a.createSession(ctx, u)
+		token, err = a.createSession(txCtx, u)
 		return err
 	}, mismatch); err != nil {
 		return err

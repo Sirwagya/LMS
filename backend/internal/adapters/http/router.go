@@ -68,15 +68,24 @@ type Assignments interface {
 	assessment.StaffAssignmentAuthor
 }
 
+type SessionManager interface {
+	Create(context.Context, string, iam.Role) (string, error)
+	Lookup(context.Context, string) (redisadapter.Session, error)
+	Refresh(context.Context, string) (redisadapter.Session, error)
+	Revoke(context.Context, string, string) error
+	RevokeAll(context.Context, string) error
+}
+
 type Dependencies struct {
 	Log            *slog.Logger
 	PingDB         func(context.Context) error
 	Redis          *redis.Client
-	Sessions       *redisadapter.Sessions
+	Sessions       SessionManager
 	Cache          *redisadapter.Cache
 	CookieSecure   bool
 	PublicOrigin   string
 	Production     bool
+	AllowDemoLogin bool
 	TrustedProxies []netip.Prefix
 	SessionSliding bool
 	SessionTTL     time.Duration

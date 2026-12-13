@@ -22,6 +22,7 @@ type Config struct {
 	CookieSecure, SessionSliding                                                        bool
 	SessionTTL                                                                          time.Duration
 	Production                                                                          bool
+	AllowDemoLogin                                                                      bool
 	ContestAuthoring, ContestAttempts, ContestGrading, ContestIntegrity, ContestResults bool
 	ContestJudgeURL, ContestJudgeToken                                                  string
 	PublicOrigin                                                                        string
@@ -68,15 +69,23 @@ func LoadConfig() (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("invalid SESSION_SLIDING")
 	}
-	addr := get("HTTP_ADDR", "")
-	if addr == "" {
-		addr = "127.0.0.1:" + get("PORT", "3001")
-	}
 	mode := get("APP_ENV", "development")
 	if mode != "development" && mode != "production" {
 		return Config{}, fmt.Errorf("invalid APP_ENV")
 	}
 	production := mode == "production"
+	allowDemoLogin, err := strconv.ParseBool(get("ALLOW_DEMO_LOGIN", "false"))
+	if err != nil {
+		return Config{}, fmt.Errorf("invalid ALLOW_DEMO_LOGIN")
+	}
+	addr := get("HTTP_ADDR", "")
+	if addr == "" {
+		if production {
+			addr = ":" + get("PORT", "3000")
+		} else {
+			addr = "127.0.0.1:" + get("PORT", "3001")
+		}
+	}
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return Config{}, fmt.Errorf("invalid HTTP_ADDR")
@@ -84,30 +93,42 @@ func LoadConfig() (Config, error) {
 	if !production && (net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback()) {
 		return Config{}, fmt.Errorf("development HTTP_ADDR must bind a loopback IP")
 	}
-	databaseURL, redisURL := get("DATABASE_URL", defaultDBURL), get("REDIS_URL", "redis://127.0.0.1:6379/0")
+	redisFallback := "redis://127.0.0.1:6379/0"
+	if os.Getenv("VERCEL") != "" || production {
+		redisFallback = ""
+	}
+	databaseURL, redisURL := get("DATABASE_URL", defaultDBURL), get("REDIS_URL", redisFallback)
+	if envRedis, ok := os.LookupEnv("REDIS_URL"); ok && strings.TrimSpace(envRedis) == "" {
+		redisURL = ""
+	} else if fileRedis, ok := local["REDIS_URL"]; ok && strings.TrimSpace(fileRedis) == "" && os.Getenv("REDIS_URL") == "" {
+		redisURL = ""
+	}
 	publicOrigin := get("PUBLIC_ORIGIN", "")
 	if production {
 		database, dbErr := url.Parse(databaseURL)
-		cache, cacheErr := url.Parse(redisURL)
 		origin, originErr := url.Parse(publicOrigin)
 		if !secure || originErr != nil || origin.Scheme != "https" || origin.Hostname() == "" || origin.User != nil ||
 			origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery || origin.Fragment != "" {
 			return Config{}, fmt.Errorf("production requires COOKIE_SECURE=true and an HTTPS PUBLIC_ORIGIN")
 		}
+		sslMode := database.Query().Get("sslmode")
 		if dbErr != nil || (database.Scheme != "postgres" && database.Scheme != "postgresql") ||
-			database.Hostname() == "" || database.Query().Get("sslmode") != "verify-full" || database.User == nil {
-			return Config{}, fmt.Errorf("production requires a PostgreSQL URL with credentials and sslmode=verify-full")
+			database.Hostname() == "" || (sslMode != "verify-full" && sslMode != "require") || database.User == nil {
+			return Config{}, fmt.Errorf("production requires a PostgreSQL URL with credentials and sslmode=require or verify-full")
 		}
 		password, _ := database.User.Password()
 		if password == "" || password == "lms_local_dev" {
 			return Config{}, fmt.Errorf("production requires a non-demo PostgreSQL password")
 		}
-		if cacheErr != nil || cache.Scheme != "rediss" || cache.Hostname() == "" || cache.User == nil || cache.Query().Has("skip_verify") {
-			return Config{}, fmt.Errorf("production requires a TLS Redis URL with credentials")
-		}
-		password, _ = cache.User.Password()
-		if password == "" {
-			return Config{}, fmt.Errorf("production requires Redis authentication")
+		if redisURL != "" {
+			cache, cacheErr := url.Parse(redisURL)
+			if cacheErr != nil || cache.Scheme != "rediss" || cache.Hostname() == "" || cache.User == nil || cache.Query().Has("skip_verify") {
+				return Config{}, fmt.Errorf("production requires a TLS Redis URL with credentials")
+			}
+			password, _ = cache.User.Password()
+			if password == "" {
+				return Config{}, fmt.Errorf("production requires Redis authentication")
+			}
 		}
 	}
 	var proxies []netip.Prefix
@@ -156,10 +177,14 @@ func LoadConfig() (Config, error) {
 	if production {
 		graderPath = ""
 	}
+	defaultAssets := "backend/.data/assets"
+	if os.Getenv("VERCEL") != "" {
+		defaultAssets = filepath.Join(os.TempDir(), "vedam-lms-assets")
+	}
 	return Config{
-		Addr: addr, DatabaseURL: databaseURL, RedisURL: redisURL, Production: production, ContestAuthoring: contestAuthoring, ContestAttempts: attempts, ContestGrading: grading, ContestIntegrity: integrity, ContestResults: results,
+		Addr: addr, DatabaseURL: databaseURL, RedisURL: redisURL, Production: production, AllowDemoLogin: allowDemoLogin, ContestAuthoring: contestAuthoring, ContestAttempts: attempts, ContestGrading: grading, ContestIntegrity: integrity, ContestResults: results,
 		ContestJudgeURL: judgeURL, ContestJudgeToken: judgeToken, PublicOrigin: publicOrigin, TrustedProxies: proxies,
-		Assets: path("ASSET_STORAGE_DIR", "backend/.data/assets"), Web: path("WEB_DIST_DIR", "dist"),
+		Assets: path("ASSET_STORAGE_DIR", defaultAssets), Web: path("WEB_DIST_DIR", "dist"),
 		Grader: graderPath, CookieSecure: secure, SessionSliding: sliding, SessionTTL: time.Duration(hours) * time.Hour,
 	}, nil
 }

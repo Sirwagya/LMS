@@ -18,6 +18,9 @@ import (
 )
 
 func (a *api) invalidate(ctx context.Context, user string) {
+	if a.Cache == nil {
+		return
+	}
 	cacheCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
 	if err := a.Cache.Invalidate(cacheCtx, user); err != nil {
@@ -95,7 +98,7 @@ func (a *api) once(ctx context.Context, user, namespace, key string, input any, 
 		}
 		return record.Data, nil
 	}
-	if key != "" {
+	if key != "" && a.Cache != nil {
 		if raw := a.Cache.ReadIdempotency(ctx, user, cacheKey); raw != nil {
 			return decode(raw)
 		}
@@ -127,7 +130,7 @@ func (a *api) once(ctx context.Context, user, namespace, key string, input any, 
 		}
 		return a.Sync.SaveMutation(ctx, storageKey, user, record)
 	})
-	if err == nil && key != "" {
+	if err == nil && key != "" && a.Cache != nil {
 		a.Cache.SaveIdempotency(ctx, user, cacheKey, record)
 	}
 	return data, err
