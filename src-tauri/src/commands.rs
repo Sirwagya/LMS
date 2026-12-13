@@ -554,7 +554,6 @@ impl DesktopCore {
             .get_bootstrap_json()
             .map_err(|e| e.to_string())?
         {
-            account.wake.notify_one();
             return Ok(snapshot);
         }
 
