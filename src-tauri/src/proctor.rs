@@ -351,18 +351,51 @@ pub async fn lms_proctor_quit_other_apps() -> Result<QuitAppsResult, String> {
 
 #[tauri::command]
 pub async fn lms_proctor_set_fullscreen(
+    app: tauri::AppHandle,
     window: tauri::WebviewWindow,
     enabled: bool,
 ) -> Result<bool, String> {
-    window
-        .set_fullscreen(enabled)
-        .map_err(|e| format!("Failed to update fullscreen state: {e}"))?;
-    window.is_fullscreen().map_err(|e| e.to_string())
+    #[cfg(target_os = "macos")]
+    {
+        if enabled {
+            if window.is_fullscreen().unwrap_or(false) {
+                let _ = window.set_fullscreen(false);
+                tokio::time::sleep(Duration::from_millis(550)).await;
+            }
+            apply_kiosk_fullscreen(&app, &window, true).await
+        } else {
+            let result = apply_kiosk_fullscreen(&app, &window, false).await;
+            if window.is_fullscreen().unwrap_or(false) {
+                let _ = window.set_fullscreen(false);
+            }
+            result
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        window
+            .set_fullscreen(enabled)
+            .map_err(|e| format!("Failed to update fullscreen state: {e}"))?;
+        window.is_fullscreen().map_err(|e| e.to_string())
+    }
 }
 
 #[tauri::command]
-pub async fn lms_proctor_get_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
-    window.is_fullscreen().map_err(|e| e.to_string())
+pub async fn lms_proctor_get_fullscreen(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<bool, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let kiosk = query_kiosk_fullscreen(&app, &window).await.unwrap_or(false);
+        Ok(kiosk || window.is_fullscreen().unwrap_or(false))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        window.is_fullscreen().map_err(|e| e.to_string())
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -691,9 +724,175 @@ mod tests {
 }
 
 #[cfg(target_os = "macos")]
+#[derive(Clone, Copy)]
+struct SavedKioskWindowState {
+    frame: objc2_foundation::NSRect,
+    style_mask: objc2_app_kit::NSWindowStyleMask,
+    collection_behavior: objc2_app_kit::NSWindowCollectionBehavior,
+    movable: bool,
+}
+
+#[cfg(target_os = "macos")]
 thread_local! {
-    static PREVIOUS_PRESENTATION: std::cell::Cell<Option<objc2_app_kit::NSApplicationPresentationOptions>> =
+    static ORIGINAL_PRESENTATION: std::cell::Cell<Option<objc2_app_kit::NSApplicationPresentationOptions>> =
         const { std::cell::Cell::new(None) };
+    static LOCKDOWN_ACTIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static KIOSK_WINDOW_SAVED: std::cell::Cell<Option<SavedKioskWindowState>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(target_os = "macos")]
+fn sync_presentation_options(ns_app: &objc2_app_kit::NSApplication) {
+    use objc2_app_kit::NSApplicationPresentationOptions as Options;
+
+    let kiosk_on = KIOSK_WINDOW_SAVED.with(|cell| cell.get().is_some());
+    let lockdown_on = LOCKDOWN_ACTIVE.with(|cell| cell.get());
+
+    ORIGINAL_PRESENTATION.with(|previous| {
+        if kiosk_on || lockdown_on {
+            if previous.get().is_none() {
+                previous.set(Some(ns_app.presentationOptions()));
+            }
+            let base = previous.get().unwrap_or_else(|| ns_app.presentationOptions());
+            let mut options = base;
+            options.remove(Options::AutoHideDock | Options::AutoHideMenuBar);
+            options.insert(Options::HideDock | Options::HideMenuBar);
+            if lockdown_on {
+                options.insert(Options::DisableProcessSwitching);
+            } else {
+                options.remove(Options::DisableProcessSwitching);
+            }
+            ns_app.setPresentationOptions(options);
+        } else if let Some(original) = previous.take() {
+            ns_app.setPresentationOptions(original);
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn set_traffic_lights_hidden(ns_window: &objc2_app_kit::NSWindow, hidden: bool) {
+    use objc2_app_kit::NSWindowButton;
+
+    for button in [
+        NSWindowButton::CloseButton,
+        NSWindowButton::MiniaturizeButton,
+        NSWindowButton::ZoomButton,
+    ] {
+        if let Some(view) = ns_window.standardWindowButton(button) {
+            view.setHidden(hidden);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+async fn apply_kiosk_fullscreen(
+    app: &tauri::AppHandle,
+    window: &tauri::WebviewWindow,
+    enabled: bool,
+) -> Result<bool, String> {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{
+        NSApplication, NSScreen, NSWindow, NSWindowCollectionBehavior as Behavior,
+        NSWindowStyleMask as Style,
+    };
+
+    let raw_win = window
+        .ns_window()
+        .map_err(|e| format!("Failed to access native window: {e}"))? as usize;
+    let (reply, result) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let Some(main) = MainThreadMarker::new() else {
+            let _ = reply.send(Err("Unable to configure fullscreen on main thread.".to_string()));
+            return;
+        };
+        let ptr = raw_win as *const NSWindow;
+        if ptr.is_null() {
+            let _ = reply.send(Err("Native window handle is unavailable.".to_string()));
+            return;
+        }
+        // SAFETY: Valid NSWindow pointer owned by Tauri's WebviewWindow, accessed on the main thread.
+        let ns_window = unsafe { &*ptr };
+        let ns_app = NSApplication::sharedApplication(main);
+
+        if enabled {
+            KIOSK_WINDOW_SAVED.with(|saved| {
+                if saved.get().is_none() {
+                    saved.set(Some(SavedKioskWindowState {
+                        frame: ns_window.frame(),
+                        style_mask: ns_window.styleMask(),
+                        collection_behavior: ns_window.collectionBehavior(),
+                        movable: ns_window.isMovable(),
+                    }));
+                }
+            });
+
+            sync_presentation_options(&ns_app);
+            set_traffic_lights_hidden(ns_window, true);
+
+            let mut mask = ns_window.styleMask();
+            mask.remove(Style::Resizable | Style::Miniaturizable | Style::Closable);
+            ns_window.setStyleMask(mask);
+            ns_window.setMovable(false);
+            ns_window.setCollectionBehavior(Behavior::CanJoinAllSpaces | Behavior::FullScreenAuxiliary);
+
+            if let Some(screen) = ns_window.screen().or_else(|| NSScreen::mainScreen(main)) {
+                ns_window.setFrame_display(screen.frame(), true);
+            }
+
+            #[allow(deprecated)]
+            ns_app.activateIgnoringOtherApps(true);
+            ns_app.activate();
+            ns_window.orderFrontRegardless();
+            ns_window.makeKeyAndOrderFront(None);
+
+            let active = ns_window.isVisible() && !ns_window.isMiniaturized();
+            let _ = reply.send(Ok(active));
+        } else {
+            if let Some(saved) = KIOSK_WINDOW_SAVED.with(|cell| cell.take()) {
+                ns_window.setCollectionBehavior(saved.collection_behavior);
+                ns_window.setStyleMask(saved.style_mask);
+                ns_window.setMovable(saved.movable);
+                set_traffic_lights_hidden(ns_window, false);
+                ns_window.setFrame_display(saved.frame, true);
+            }
+            sync_presentation_options(&ns_app);
+            let _ = reply.send(Ok(false));
+        }
+    })
+    .map_err(|e| e.to_string())?;
+
+    result
+        .await
+        .map_err(|_| "Failed to update kiosk fullscreen state.".to_string())?
+}
+
+#[cfg(target_os = "macos")]
+async fn query_kiosk_fullscreen(
+    app: &tauri::AppHandle,
+    window: &tauri::WebviewWindow,
+) -> Result<bool, String> {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::NSWindow;
+
+    let raw_win = window
+        .ns_window()
+        .map_err(|e| format!("Failed to access native window: {e}"))? as usize;
+    let (reply, result) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        if MainThreadMarker::new().is_none() || raw_win == 0 {
+            let _ = reply.send(false);
+            return;
+        }
+        // SAFETY: Valid NSWindow pointer owned by Tauri's WebviewWindow, accessed on the main thread.
+        let ns_window = unsafe { &*(raw_win as *const NSWindow) };
+        let kiosk_on = KIOSK_WINDOW_SAVED.with(|cell| cell.get().is_some());
+        let _ = reply.send(kiosk_on && ns_window.isVisible() && !ns_window.isMiniaturized());
+    })
+    .map_err(|e| e.to_string())?;
+
+    result
+        .await
+        .map_err(|_| "Failed to inspect kiosk fullscreen state.".to_string())
 }
 
 #[cfg(target_os = "macos")]
@@ -703,9 +902,7 @@ async fn apply_lockdown_presentation(
     clear_clipboard: bool,
 ) -> Result<(), String> {
     use objc2::MainThreadMarker;
-    use objc2_app_kit::{
-        NSApplication, NSApplicationPresentationOptions as Options, NSPasteboard,
-    };
+    use objc2_app_kit::{NSApplication, NSPasteboard};
 
     let (reply, result) = tokio::sync::oneshot::channel();
     app.run_on_main_thread(move || {
@@ -713,26 +910,12 @@ async fn apply_lockdown_presentation(
             let _ = reply.send(Err("Unable to configure contest lockdown.".to_string()));
             return;
         };
-        let app = NSApplication::sharedApplication(main);
-        PREVIOUS_PRESENTATION.with(|previous| {
-            if enabled {
-                let current = app.presentationOptions();
-                if previous.get().is_none() {
-                    previous.set(Some(current));
-                }
-                let mut options = current;
-                options.remove(Options::AutoHideDock | Options::AutoHideMenuBar);
-                options.insert(
-                    Options::HideDock | Options::HideMenuBar | Options::DisableProcessSwitching,
-                );
-                app.setPresentationOptions(options);
-                if clear_clipboard {
-                    NSPasteboard::generalPasteboard().clearContents();
-                }
-            } else if let Some(original) = previous.take() {
-                app.setPresentationOptions(original);
-            }
-        });
+        let ns_app = NSApplication::sharedApplication(main);
+        LOCKDOWN_ACTIVE.with(|cell| cell.set(enabled));
+        sync_presentation_options(&ns_app);
+        if enabled && clear_clipboard {
+            NSPasteboard::generalPasteboard().clearContents();
+        }
         let _ = reply.send(Ok(()));
     })
     .map_err(|e| e.to_string())?;
@@ -765,6 +948,9 @@ pub async fn lms_proctor_enforce_return(
 ) -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     {
+        // Lift DisableProcessSwitching briefly so WindowServer permits immediate re-activation.
+        let _ = apply_lockdown_presentation(&app, false, false).await;
+
         if let Ok(external_apps) = list_apps_macos().await
             && !external_apps.is_empty()
         {
@@ -783,11 +969,13 @@ pub async fn lms_proctor_enforce_return(
 
         let _ = window.unminimize();
         let _ = window.show();
-        let _ = window.set_fullscreen(true);
+        let fs_active = apply_kiosk_fullscreen(&app, &window, true)
+            .await
+            .unwrap_or(false);
         let _ = window.set_focus();
         let _ = apply_lockdown_presentation(&app, true, false).await;
 
-        Ok(window.is_fullscreen().unwrap_or(false))
+        Ok(fs_active)
     }
     #[cfg(not(target_os = "macos"))]
     {
