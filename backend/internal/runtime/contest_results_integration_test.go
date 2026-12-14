@@ -182,6 +182,20 @@ func TestContestResultsWorkflow(t *testing.T) {
 	requireStatus(t, api, 404, "GET", "/api/contests/"+created.ID+"/report", student.Token, "", nil)
 	requireStatus(t, api, 404, "GET", "/api/contests/"+created.ID+"/leaderboard", student.Token, "", nil)
 
+	// Immediate student review is available right after submission even before results are published,
+	// and never leaks hidden test cases.
+	requireStatus(t, api, 404, "GET", "/api/contests/"+created.ID+"/review", outsideStudent.Token, "", nil)
+	rev0Res := requireStatus(t, api, 200, "GET", "/api/contests/"+created.ID+"/review", student.Token, "", nil)
+	if bytes.Contains(rev0Res.raw, []byte(hiddenSecret)) {
+		t.Fatalf("student review leaked hidden test")
+	}
+	rev0 := decode[contest.StudentReport](t, rev0Res)
+	if rev0.Status != "provisional" || rev0.Points == nil || *rev0.Points != 20 || rev0.PossiblePoints != 20 ||
+		len(rev0.Breakdown) != 2 || rev0.Breakdown[0].CorrectChoice == nil || rev0.Breakdown[0].Explanation == "" ||
+		rev0.Breakdown[1].Source != "print('sol-0')" {
+		t.Fatalf("unexpected immediate review payload: %#v", rev0)
+	}
+
 	// First release: releaseExplanations = false.
 	rel1 := decode[contest.ReleaseRecord](t, requireStatus(t, api, 200, "POST", "/api/staff/contests/"+created.ID+"/results/publish", teacher.Token, "", map[string]any{
 		"reason": "Initial results release", "releaseExplanations": false,

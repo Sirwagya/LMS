@@ -48,6 +48,19 @@ func (a *api) contestStudentReport(w http.ResponseWriter, r *http.Request) error
 	return nil
 }
 
+func (a *api) contestStudentReview(w http.ResponseWriter, r *http.Request) error {
+	id, err := contestID(r)
+	if err != nil {
+		return err
+	}
+	review, err := a.ContestResults.GetStudentReview(r.Context(), id, actor(r).UserID)
+	if err != nil {
+		return missing(err, "Submitted contest attempt not found.")
+	}
+	writeJSON(w, 200, review)
+	return nil
+}
+
 func (a *api) contestLeaderboard(w http.ResponseWriter, r *http.Request) error {
 	id, err := contestID(r)
 	if err != nil {

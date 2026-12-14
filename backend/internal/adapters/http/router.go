@@ -240,6 +240,7 @@ func New(d Dependencies) http.Handler {
 				{"GET", "/contests/results", student, a.contestStudentResultsSummary},
 				{"PUT", "/contests/{id}/alias", student, a.contestSetAlias},
 				{"GET", "/contests/{id}/report", student, a.contestStudentReport},
+				{"GET", "/contests/{id}/review", student, a.contestStudentReview},
 				{"GET", "/contests/{id}/leaderboard", authenticated, a.contestLeaderboard},
 				{"GET", "/staff/contests/{id}/results", staffOnly, a.contestStaffResults},
 				{"POST", "/staff/contests/{id}/results/publish", staffOnly, a.contestPublishResults},

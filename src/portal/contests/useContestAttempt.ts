@@ -374,9 +374,18 @@ export function useContestAttempt(id: string, userId: string, watchConnection: b
     saveCheckpoint({ ...draft, answers: next }, current.current?.answers ?? {});
   }
 
+  function clearAnswer(index: number) {
+    const draft = checkpoint.current;
+    if (!draft || busy || current.current?.state !== "active" || secondsUntil(expires.current) === 0) return;
+    if (!(index in draft.answers)) return;
+    const next = { ...draft.answers };
+    delete next[index];
+    saveCheckpoint({ ...draft, answers: next }, current.current?.answers ?? {});
+  }
+
   return {
     view, answers, dirty, saving, busy, localDurable, error, sizeError, remaining,
-    open, flush, edit, submitCode, submittingCode, codeError, reconnect, serverReachable,
+    open, flush, edit, clearAnswer, submitCode, submittingCode, codeError, reconnect, serverReachable,
     checkingConnection: reconnectRequested || reconnecting,
   };
 }
