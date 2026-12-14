@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 type WifiNetwork = { name: string; saved: boolean; open: boolean };
 type WifiScan = { connected: string | null; networks: WifiNetwork[] };
-type CaptivePortalStatus = { required: boolean; url: string | null };
+type CaptivePortalStatus = { required: boolean; url: string | null; gateway: string | null };
 
 function subscribeToNetwork(callback: () => void) {
   window.addEventListener("online", callback);
@@ -45,6 +45,7 @@ export function ContestWifiRecovery({
   const [hadOutage, setHadOutage] = useState(false);
   const [dismissedForOutage, setDismissedForOutage] = useState(false);
   const [portalStatus, setPortalStatus] = useState<CaptivePortalStatus | null>(null);
+  const [portalInput, setPortalInput] = useState("");
   const [error, setError] = useState("");
   const autoOpenedOutage = useRef(false);
   const mounted = useRef(true);
@@ -87,7 +88,7 @@ export function ContestWifiRecovery({
       if (mounted.current) setPortalStatus(result);
       return result;
     } catch {
-      const fallback: CaptivePortalStatus = { required: false, url: null };
+      const fallback: CaptivePortalStatus = { required: false, url: null, gateway: null };
       if (mounted.current) setPortalStatus(fallback);
       return fallback;
     }
@@ -145,6 +146,7 @@ export function ContestWifiRecovery({
         setJoined(false);
         setHadOutage(false);
         setPortalStatus(null);
+        setPortalInput("");
         setSelected(null);
         setScan(null);
         setError("");
@@ -208,7 +210,8 @@ export function ContestWifiRecovery({
     : !online ? "This Mac reports no network connection."
     : serverReachable === false ? "The LMS server is unreachable." : "";
 
-  const showPortalButton = !!portalStatus?.required || !!scan?.connected || joined || portalOpen;
+  const defaultPortalUrl = portalStatus?.url ?? portalStatus?.gateway ?? null;
+  const showPortalButton = !!portalStatus?.required || !!portalStatus?.gateway || !!scan?.connected || joined || portalOpen;
 
   return (
     <div className={expanded ? "contest-banner contest-wifi" : "contest-wifi"} inert={restricted}>
@@ -242,7 +245,7 @@ export function ContestWifiRecovery({
             type="button"
             className="btn btn-primary"
             disabled={!!busy}
-            onClick={() => void (portalOpen ? closePortal() : openPortal(portalStatus?.url))}
+            onClick={() => void (portalOpen ? closePortal() : openPortal(defaultPortalUrl))}
           >
             {portalOpen ? "Close login window" : "Open network login (LSID)"}
           </button>
@@ -252,9 +255,14 @@ export function ContestWifiRecovery({
       {expanded && (
         <div ref={options} id="contest-wifi-options" className="contest-wifi-options">
           <p>
-            Reconnect to your Wi-Fi or phone hotspot here, then sign in with your college LSID if required. Your contest timer keeps running.
+            Reconnect to your Wi-Fi or phone hotspot here, then sign in with your college LSID (local 192.x.x.x portal) if required. Your contest timer keeps running.
           </p>
           {scan && <p>Current Wi-Fi {scan.connected ? <bdi>{scan.connected}</bdi> : "unavailable"}</p>}
+          {portalStatus?.gateway && (
+            <p className="muted">
+              Detected local gateway: <bdi>{portalStatus.gateway.replace(/^https?:\/\//, "")}</bdi>
+            </p>
+          )}
           {busy && <p role="status">{busy === "scan" ? "Scanning for Wi-Fi networks…" : "Joining Wi-Fi…"}</p>}
           {portalStatus?.required && (
             <p role="status">
@@ -310,18 +318,47 @@ export function ContestWifiRecovery({
               </button>
             </form>
           )}
+          {showPortalButton && !portalOpen && (
+            <form
+              className="contest-wifi-options"
+              autoComplete="off"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void openPortal(portalInput.trim() || defaultPortalUrl);
+              }}
+            >
+              <label className="contest-wifi-field">
+                LSID portal address (optional, local 192.x.x.x or LAN)
+                <input
+                  type="text"
+                  value={portalInput}
+                  onChange={(event) => setPortalInput(event.target.value)}
+                  placeholder={portalStatus?.gateway ? portalStatus.gateway.replace(/^https?:\/\//, "") : "e.g. 192.168.1.1:8090"}
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={!!busy}
+                  onContextMenu={(event) => event.preventDefault()}
+                />
+              </label>
+              <div className="contest-proctor-actions">
+                <button type="submit" className="btn btn-primary" disabled={!!busy}>
+                  Open network login (LSID)
+                </button>
+              </div>
+            </form>
+          )}
           <div className="contest-proctor-actions">
             <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => void scanNetworks()}>
               Scan again
             </button>
-            {showPortalButton && (
+            {portalOpen && (
               <button
                 type="button"
                 className="btn btn-primary"
                 disabled={!!busy}
-                onClick={() => void (portalOpen ? closePortal() : openPortal(portalStatus?.url))}
+                onClick={() => void closePortal()}
               >
-                {portalOpen ? "Close login window" : "Open network login (LSID)"}
+                Close login window
               </button>
             )}
             {(joined || disconnected) && (
