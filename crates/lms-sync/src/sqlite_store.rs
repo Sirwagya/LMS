@@ -22,6 +22,7 @@ const OUTBOX_FIELDS: &str = "id,idempotency_key,entity_type,entity_id,endpoint_m
 // The Go API caps the entire JSON request at 16 MiB. Leave room for the
 // envelope and mutation metadata in a batch of up to 200 edits.
 const MAX_BATCH_PAYLOAD: usize = 15 << 20;
+const MAX_SYNC_BATCH_PAYLOAD: usize = 3 << 20;
 const CURSOR: &str = "cursor";
 const NEEDS_REFRESH: &str = "needs_bootstrap_refresh";
 
@@ -132,8 +133,9 @@ impl SqliteStore {
         Ok(Some(snapshot))
     }
 
-    pub fn edit_profile(&self, profile: Value) -> Result<OutboxMutation, SyncError> {
+    pub fn edit_profile(&self, mut profile: Value) -> Result<OutboxMutation, SyncError> {
         projection::validate_profile(&profile)?;
+        projection::compact_profile_images(&mut profile)?;
         self.write(|tx| {
             let snapshot = required_snapshot(tx, &self.account_id)?;
             let version = snapshot
@@ -470,7 +472,9 @@ impl LocalStorePort for SqliteStore {
             }
             let payload: String = row.get(7)?;
             payload_bytes += payload.len();
-            if payload_bytes > MAX_BATCH_PAYLOAD {
+            // Give the wire envelope room. A legacy oversized edit must still
+            // reach the remote adapter on its own so it can be retried.
+            if payload_bytes > MAX_SYNC_BATCH_PAYLOAD && !outbox.is_empty() {
                 break;
             }
             outbox.push(OutboxMutation {

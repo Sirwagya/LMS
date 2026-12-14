@@ -1,6 +1,77 @@
 use crate::SyncError;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use image::{ImageDecoder, ImageFormat, ImageReader, Limits};
 use serde_json::{Value, json};
+use std::io::Cursor;
+
+const MAX_SYNC_IMAGE: usize = 1 << 20;
+const MAX_PROFILE_IMAGES: usize = 3 << 20;
+const PROFILE_IMAGES: [&str; 2] = ["avatarUrl", "bannerUrl"];
+
+pub(crate) fn compact_profile_images(profile: &mut Value) -> Result<bool, SyncError> {
+    if profile_image_size(profile) <= MAX_PROFILE_IMAGES {
+        return Ok(false);
+    }
+    for key in PROFILE_IMAGES {
+        let Some(field) = profile.get_mut(key) else {
+            continue;
+        };
+        let Some(value) = field.as_str().filter(|value| value.len() > MAX_SYNC_IMAGE) else {
+            continue;
+        };
+        if value.starts_with("data:image/gif;base64,") {
+            continue;
+        }
+        *field = Value::String(compact_profile_image(value)?);
+        if profile_image_size(profile) <= MAX_PROFILE_IMAGES {
+            return Ok(true);
+        }
+    }
+    Err(invalid("Use a smaller profile photo or cover image."))
+}
+
+fn profile_image_size(profile: &Value) -> usize {
+    PROFILE_IMAGES
+        .iter()
+        .filter_map(|key| profile[*key].as_str())
+        .map(str::len)
+        .sum()
+}
+
+fn compact_profile_image(value: &str) -> Result<String, SyncError> {
+    let failure = || invalid("Use a smaller profile photo or cover image.");
+    let (media, encoded) = value.split_once(',').ok_or_else(failure)?;
+    let format = match media {
+        "data:image/png;base64" => ImageFormat::Png,
+        "data:image/jpeg;base64" => ImageFormat::Jpeg,
+        "data:image/webp;base64" => ImageFormat::WebP,
+        _ => return Err(failure()),
+    };
+    let bytes = STANDARD.decode(encoded).map_err(|_| failure())?;
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(128 << 20);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(|_| failure())?;
+    let orientation = decoder.orientation().map_err(|_| failure())?;
+    let mut image = image::DynamicImage::from_decoder(decoder).map_err(|_| failure())?;
+    image.apply_orientation(orientation);
+    const PREFIX: &str = "data:image/webp;base64,";
+    for bound in [1024, 768, 512, 256] {
+        let scaled = image.thumbnail(bound, bound);
+        let mut output = Cursor::new(Vec::new());
+        scaled
+            .write_to(&mut output, ImageFormat::WebP)
+            .map_err(|_| failure())?;
+        let output = output.into_inner();
+        if PREFIX.len() + output.len().div_ceil(3) * 4 <= MAX_SYNC_IMAGE {
+            return Ok(format!("{PREFIX}{}", STANDARD.encode(output)));
+        }
+    }
+    Err(failure())
+}
 
 pub(crate) fn invalid(message: &str) -> SyncError {
     SyncError::Protocol(message.into())

@@ -5,8 +5,8 @@ use reqwest::{Client, RequestBuilder, Url, redirect::Policy};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
-use crate::projection::invalid;
-use crate::{OutboxMutation, PullResponse, PushItemOutcome, RemoteSyncPort, SyncError};
+use crate::projection::{compact_profile_images, invalid};
+use crate::{OutboxMutation, PullResponse, PushItemOutcome, PushStatus, RemoteSyncPort, SyncError};
 
 pub struct HttpRemote {
     base: Url,
@@ -47,6 +47,21 @@ impl HttpRemote {
         self.base
             .join(path)
             .map_err(|_| invalid("invalid API path"))
+    }
+
+    async fn push(
+        &self,
+        token: &str,
+        mutations: &[WireMutation<'_>],
+    ) -> Result<Vec<PushItemOutcome>, SyncError> {
+        let response: PushResponse = receive(
+            self.client
+                .post(self.url("/api/v1/sync/push")?)
+                .bearer_auth(token)
+                .json(&PushRequest { mutations }),
+        )
+        .await?;
+        Ok(response.results)
     }
 }
 
@@ -100,7 +115,7 @@ struct WireMutation<'a> {
 
 #[derive(Serialize)]
 struct PushRequest<'a> {
-    mutations: Vec<WireMutation<'a>>,
+    mutations: &'a [WireMutation<'a>],
 }
 
 #[derive(Deserialize)]
@@ -127,26 +142,40 @@ impl RemoteSyncPort for HttpRemote {
         if batch.is_empty() {
             return Ok(Vec::new());
         }
-        let request = PushRequest {
-            mutations: batch
-                .iter()
-                .map(|item| WireMutation {
-                    idempotency_key: &item.idempotency_key,
-                    entity_type: &item.entity_type,
-                    entity_id: &item.entity_id,
-                    base_version: item.base_version,
-                    payload: &item.payload_json,
-                })
-                .collect(),
-        };
-        let response: PushResponse = receive(
-            self.client
-                .post(self.url("/api/v1/sync/push")?)
-                .bearer_auth(bearer_token)
-                .json(&request),
-        )
-        .await?;
-        Ok(response.results)
+        let mut mutations: Vec<_> = batch
+            .iter()
+            .map(|item| WireMutation {
+                idempotency_key: &item.idempotency_key,
+                entity_type: &item.entity_type,
+                entity_id: &item.entity_id,
+                base_version: item.base_version,
+                payload: &item.payload_json,
+            })
+            .collect();
+        let result = self.push(bearer_token, &mutations).await;
+        if !matches!(result, Err(SyncError::Http { status: 413, .. }))
+            || mutations.len() != 1
+            || mutations[0].entity_type != "profile"
+        {
+            return result;
+        }
+
+        // A body rejected as too large was never processed. Keep the outbox key
+        // and use the same resized payload if this retry's response is lost.
+        let mut compact = mutations[0].payload.clone();
+        if matches!(compact_profile_images(&mut compact), Ok(true)) {
+            mutations[0].payload = &compact;
+            return self.push(bearer_token, &mutations).await;
+        }
+        // Keep the original edit in the local conflict record so it can be
+        // recovered, and let later changes leave the queue.
+        Ok(vec![PushItemOutcome {
+            idempotency_key: mutations[0].idempotency_key.into(),
+            status: PushStatus::Rejected,
+            server_version: None,
+            server_payload: None,
+            reason: Some("Profile images are too large to sync. Choose smaller images.".into()),
+        }])
     }
 
     async fn pull_delta(
