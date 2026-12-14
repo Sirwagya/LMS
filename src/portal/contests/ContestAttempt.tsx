@@ -73,6 +73,7 @@ export function ContestAttempt({ id }: { id: string }) {
   const [review, setReview] = useState(false);
   const [confirmedWarnings, setConfirmedWarnings] = useState(0);
   const [autoSubmitted, setAutoSubmitted] = useState(false);
+  const [wifiPortalOpen, setWifiPortalOpen] = useState(false);
   const { integrityEnabled } = useContestFeatures();
   const proctoredDesktop = integrityEnabled && transport.isDesktop;
   const {
@@ -110,6 +111,7 @@ export function ContestAttempt({ id }: { id: string }) {
       void proctor.refreshApps();
       void proctor.enterFullscreen();
     },
+    wifiPortalOpen,
   );
   useEffect(() => {
     if (!autoSubmitted || view?.state !== "active" || busy || saving || submittingCode) return;
@@ -427,6 +429,8 @@ export function ContestAttempt({ id }: { id: string }) {
               checkingConnection={checkingConnection}
               reconnect={reconnect}
               restricted={proctor.lockdownViolation || lockdown.closing || !!lockdown.activeWarning}
+              portalOpen={wifiPortalOpen}
+              onPortalOpenChange={setWifiPortalOpen}
             />
           )}
           {sizeError && <p role="alert">{sizeError}</p>}

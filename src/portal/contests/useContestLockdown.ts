@@ -17,6 +17,7 @@ export function useContestLockdown(
   warn: (reason: WarningReason) => void,
   externalAppOpen = false,
   onEnforcedReturn?: () => void,
+  portalOpen = false,
 ) {
   const [localWarnings, setLocalWarnings] = useState(serverWarnings);
   const [notice, setNotice] = useState("");
@@ -26,6 +27,7 @@ export function useContestLockdown(
   const warnRef = useRef(warn);
   const externalAppOpenRef = useRef(externalAppOpen);
   const onEnforcedReturnRef = useRef(onEnforcedReturn);
+  const portalOpenRef = useRef(portalOpen);
   const prepared = useRef(false);
   const enabling = useRef(false);
   const enforcing = useRef(false);
@@ -37,6 +39,7 @@ export function useContestLockdown(
   useEffect(() => { warnRef.current = warn; }, [warn]);
   useEffect(() => { externalAppOpenRef.current = externalAppOpen; }, [externalAppOpen]);
   useEffect(() => { onEnforcedReturnRef.current = onEnforcedReturn; }, [onEnforcedReturn]);
+  useEffect(() => { portalOpenRef.current = portalOpen; }, [portalOpen]);
   useEffect(() => {
     count.current = Math.max(serverWarnings, count.current);
   }, [serverWarnings]);
@@ -131,11 +134,16 @@ export function useContestLockdown(
       if (checking || disposed) return;
       checking = true;
       try {
-        const [focused, fullscreen] = await Promise.all([
+        const [rawFocused, fullscreen] = await Promise.all([
           getCurrentWindow().isFocused(),
           invoke<boolean>("lms_proctor_get_fullscreen"),
         ]);
         if (disposed) return;
+        let focused = rawFocused;
+        if (!focused && portalOpenRef.current) {
+          focused = await invoke<boolean>("lms_contest_wifi_portal_focused").catch(() => false);
+          if (disposed) return;
+        }
         const violating = !focused || !fullscreen || externalAppOpenRef.current;
         if (violating) {
           leave();
@@ -157,8 +165,21 @@ export function useContestLockdown(
     };
     void getCurrentWindow().onFocusChanged(({ payload: focused }) => {
       window.clearTimeout(restore);
-      if (!focused) restore = window.setTimeout(leave, 350);
-      else void inspect();
+      if (!focused) {
+        restore = window.setTimeout(() => {
+          if (portalOpenRef.current) {
+            void invoke<boolean>("lms_contest_wifi_portal_focused")
+              .then((portalFocused) => {
+                if (!portalFocused) leave();
+              })
+              .catch(() => leave());
+          } else {
+            leave();
+          }
+        }, 350);
+      } else {
+        void inspect();
+      }
     }).then((stop) => {
       if (disposed) stop();
       else unlisten = stop;

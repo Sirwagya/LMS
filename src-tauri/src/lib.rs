@@ -175,6 +175,14 @@ pub fn run() {
             contest_wifi::lms_contest_wifi_scan,
             #[cfg(target_os = "macos")]
             contest_wifi::lms_contest_wifi_join,
+            #[cfg(target_os = "macos")]
+            contest_wifi::lms_contest_wifi_check_portal,
+            #[cfg(target_os = "macos")]
+            contest_wifi::lms_contest_wifi_open_portal,
+            #[cfg(target_os = "macos")]
+            contest_wifi::lms_contest_wifi_close_portal,
+            #[cfg(target_os = "macos")]
+            contest_wifi::lms_contest_wifi_portal_focused,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Vedam LMS desktop shell");
