@@ -112,6 +112,7 @@ type ResultsRepository interface {
 	PublishOrRegrade(ctx context.Context, actor Actor, assessmentID string, cmd PublishResultsInput) (ReleaseRecord, error)
 	GetStaffResults(ctx context.Context, actor Actor, assessmentID string, page int) (StaffResultsView, error)
 	GetStudentReport(ctx context.Context, assessmentID, studentID string) (StudentReport, error)
+	GetStudentReview(ctx context.Context, assessmentID, studentID string) (StudentReport, error)
 	GetLeaderboard(ctx context.Context, assessmentID, viewerID string, isStaff bool, page int) (LeaderboardPage, error)
 	SetAlias(ctx context.Context, assessmentID, studentID string, alias string) error
 	ListStudentResultsSummary(ctx context.Context, studentID string) ([]StudentResultSummary, error)

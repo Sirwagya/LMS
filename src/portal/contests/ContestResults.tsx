@@ -59,6 +59,28 @@ function mcqChoiceIndex(q: ReportQuestion): number | null {
   return typeof value === "number" ? value : null;
 }
 
+type ReviewFilter = "all" | "wrong" | "correct" | "coding";
+
+function classifyQuestionOutcome(
+  q: ReportQuestion,
+  earned: number,
+  possible: number,
+): "correct" | "incorrect" | "unanswered" {
+  if (q.kind === "mcq") {
+    const selected = mcqChoiceIndex(q);
+    if (selected === null) return "unanswered";
+    const verdict = q.verdict?.toLowerCase();
+    if (verdict === "correct") return "correct";
+    if (verdict === "incorrect") return "incorrect";
+    return q.correct ?? q.isCorrect ?? (possible > 0 && earned >= possible) ? "correct" : "incorrect";
+  }
+  const raw = (q.verdict ?? q.status ?? "").toLowerCase();
+  if (raw === "accepted" || (possible > 0 && earned >= possible)) return "correct";
+  const written = q.submittedCode ?? q.source ?? q.code;
+  if (!written && (raw === "not_submitted" || !raw)) return "unanswered";
+  return "incorrect";
+}
+
 function questionVerdict(q: ReportQuestion, earned: number, possible: number): { label: string; tone: "success" | "warning" | "neutral" } {
   if (q.kind === "mcq") {
     const selected = mcqChoiceIndex(q);
@@ -173,11 +195,12 @@ export function LeaderboardTable({
   );
 }
 
-/** Student contest results report, withheld review status, and cohort leaderboard. */
+/** Student contest results report, immediate review analytics, withheld review status, and cohort leaderboard. */
 export function ContestResults({ id }: { id: string }) {
   const [report, setReport] = useState<StudentReport | null>(null);
   const [reportLoading, setReportLoading] = useState(true);
   const [reportError, setReportError] = useState("");
+  const [filter, setFilter] = useState<ReviewFilter>("all");
 
   const [leaderboardPage, setLeaderboardPage] = useState(0);
   const [leaderboard, setLeaderboard] = useState<LeaderboardResponse | null>(null);
@@ -193,6 +216,7 @@ export function ContestResults({ id }: { id: string }) {
   useEffect(() => {
     let active = true;
     void api<StudentReport>(`/contests/${id}/report`)
+      .catch(() => api<StudentReport>(`/contests/${id}/review`))
       .then((data) => {
         if (!active) return;
         setReport(data);
@@ -202,7 +226,7 @@ export function ContestResults({ id }: { id: string }) {
       .catch((e: Error) => {
         if (!active) return;
         setReport(null);
-        setReportError(e.message || "Contest results are not published yet.");
+        setReportError(e.message || "Contest results are not available yet.");
         setReportLoading(false);
       });
     return () => {
@@ -276,7 +300,31 @@ export function ContestResults({ id }: { id: string }) {
   }
 
   const breakdown = report ? questionBreakdownTotals(report) : null;
+  const allQuestions = report ? reportQuestions(report) : [];
+  const analytics = allQuestions.reduce(
+    (acc, q) => {
+      const { earned, possible } = questionPoints(q);
+      const outcome = classifyQuestionOutcome(q, earned, possible);
+      acc.totalCount += 1;
+      if (outcome === "correct") acc.correctCount += 1;
+      else if (outcome === "incorrect") acc.incorrectCount += 1;
+      else acc.unansweredCount += 1;
+      if (q.kind === "coding") acc.codingCount += 1;
+      return acc;
+    },
+    { totalCount: 0, correctCount: 0, incorrectCount: 0, unansweredCount: 0, codingCount: 0 },
+  );
+  const wrongOrMissedCount = analytics.incorrectCount + analytics.unansweredCount;
+  const filteredQuestions = allQuestions.filter((q) => {
+    if (filter === "all") return true;
+    if (filter === "coding") return q.kind === "coding";
+    const { earned, possible } = questionPoints(q);
+    const outcome = classifyQuestionOutcome(q, earned, possible);
+    return filter === "correct" ? outcome === "correct" : outcome !== "correct";
+  });
   const isWithheld = report?.status === "withheld";
+  const isProvisional = report?.status === "provisional";
+  const isPending = report?.status === "pending";
 
   return (
     <section className="screen contest-results-screen">
@@ -287,12 +335,16 @@ export function ContestResults({ id }: { id: string }) {
       </div>
 
       <PageHeader
-        eyebrow="Contest results"
+        eyebrow={isProvisional ? "Preliminary test review" : "Contest results"}
         title={report?.title ?? "Contest report"}
         description={
-          report?.publishedAt
-            ? `Published ${contestTime(report.publishedAt)} · Release v${report.version}`
-            : "Review your graded report, question breakdown, and cohort ranking."
+          isPending
+            ? "Your submission was recorded. Preliminary scores will be available after the contest closes."
+            : isProvisional
+              ? "The official leaderboard will appear once faculty publish results."
+              : report?.version && report.publishedAt
+                ? `Published ${contestTime(report.publishedAt)} · Release v${report.version}`
+                : "Review your graded report, question breakdown, and cohort ranking."
         }
         actions={
           <a className="btn btn-secondary" href={`#/contests/${id}`}>
@@ -349,10 +401,21 @@ export function ContestResults({ id }: { id: string }) {
         </section>
       )}
 
-      {report && !isWithheld && (
+      {report && !isWithheld && !isPending && (
         <>
           <section className="panel panel-padding" aria-label="Score summary">
-            <SectionHeader title="Your performance" />
+            <SectionHeader
+              title="Your performance"
+              detail={isProvisional ? "Preliminary scores based on submitted answers" : undefined}
+            />
+            {isProvisional && (
+              <div className="contest-appeal-meta">
+                <Badge tone="neutral">Preliminary review</Badge>
+                {report.reviewStatus && report.reviewStatus !== "clear" && (
+                  <Badge tone="warning">Proctoring {report.reviewStatus.replace("_", " ")}</Badge>
+                )}
+              </div>
+            )}
             <dl className="metrics">
               <Metric
                 label="Score"
@@ -368,12 +431,28 @@ export function ContestResults({ id }: { id: string }) {
                 }
               />
               <Metric
-                label="Rank"
-                value={report.rank !== undefined && report.rank !== null ? `#${report.rank}` : "Unranked"}
+                label="Correct"
+                value={`${analytics.correctCount} / ${analytics.totalCount}`}
                 detail={
-                  typeof report.totalRanked === "number"
-                    ? `of ${report.totalRanked} ranked`
+                  analytics.totalCount > 0
+                    ? `${Math.round((analytics.correctCount / analytics.totalCount) * 100)}% accuracy`
                     : undefined
+                }
+              />
+              <Metric
+                label="Incorrect"
+                value={String(analytics.incorrectCount)}
+                detail={`${analytics.unansweredCount} unanswered`}
+              />
+              <Metric
+                label="Rank"
+                value={report.rank !== undefined && report.rank !== null ? `#${report.rank}` : "Pending"}
+                detail={
+                  typeof report.totalRanked === "number" && report.totalRanked > 0
+                    ? `of ${report.totalRanked} ranked`
+                    : isProvisional
+                      ? "Awaiting official release"
+                      : undefined
                 }
               />
               <Metric
@@ -405,18 +484,60 @@ export function ContestResults({ id }: { id: string }) {
             <SectionHeader
               title="Question breakdown"
               detail={
-                report.releaseExplanations || reportQuestions(report).some((q) => Boolean(q.explanation))
-                  ? "Explanations are enabled for this release."
+                report.releaseExplanations || allQuestions.some((q) => Boolean(q.explanation))
+                  ? "Review your answers, mistakes, explanations, and written code below."
                   : undefined
               }
             />
-            {reportQuestions(report).length === 0 ? (
+            {allQuestions.length > 0 && (
+              <div className="contest-review-filters" role="group" aria-label="Filter questions">
+                <button
+                  type="button"
+                  className={filter === "all" ? "btn btn-primary" : "btn btn-secondary"}
+                  aria-pressed={filter === "all"}
+                  onClick={() => setFilter("all")}
+                >
+                  All ({analytics.totalCount})
+                </button>
+                <button
+                  type="button"
+                  className={filter === "wrong" ? "btn btn-primary" : "btn btn-secondary"}
+                  aria-pressed={filter === "wrong"}
+                  onClick={() => setFilter("wrong")}
+                >
+                  Wrong &amp; missed ({wrongOrMissedCount})
+                </button>
+                <button
+                  type="button"
+                  className={filter === "correct" ? "btn btn-primary" : "btn btn-secondary"}
+                  aria-pressed={filter === "correct"}
+                  onClick={() => setFilter("correct")}
+                >
+                  Correct ({analytics.correctCount})
+                </button>
+                {analytics.codingCount > 0 && (
+                  <button
+                    type="button"
+                    className={filter === "coding" ? "btn btn-primary" : "btn btn-secondary"}
+                    aria-pressed={filter === "coding"}
+                    onClick={() => setFilter("coding")}
+                  >
+                    Coding ({analytics.codingCount})
+                  </button>
+                )}
+              </div>
+            )}
+            {allQuestions.length === 0 ? (
               <div className="panel panel-padding">
                 <p className="muted">No question-level details are attached to this report.</p>
               </div>
+            ) : filteredQuestions.length === 0 ? (
+              <div className="panel panel-padding">
+                <p className="muted">No questions match this filter.</p>
+              </div>
             ) : (
               <ol className="contest-report-questions">
-                {reportQuestions(report).map((question, idx) => {
+                {filteredQuestions.map((question, idx) => {
                   const number = (question.questionIndex ?? question.index ?? idx) + 1;
                   const { earned, possible } = questionPoints(question);
                   const verdict = questionVerdict(question, earned, possible);
@@ -446,12 +567,14 @@ export function ContestResults({ id }: { id: string }) {
                               {question.choices.map((choiceText, cIdx) => {
                                 const isSelected = choiceIdx === cIdx;
                                 const isCorrect = question.correctChoice === cIdx;
+                                const isWrongSelected = isSelected && typeof question.correctChoice === "number" && !isCorrect;
                                 return (
                                   <li
                                     key={cIdx}
                                     className={[
                                       "contest-choice-row",
                                       isSelected ? "is-selected" : "",
+                                      isWrongSelected ? "is-wrong" : "",
                                       isCorrect ? "is-correct" : "",
                                     ]
                                       .filter(Boolean)
@@ -459,8 +582,12 @@ export function ContestResults({ id }: { id: string }) {
                                   >
                                     <span>{choiceText}</span>
                                     <span className="contest-pill-list">
-                                      {isSelected && <span className="contest-badge">Your choice</span>}
-                                      {isCorrect && <span className="contest-badge">Correct answer</span>}
+                                      {isSelected && (
+                                        <span className={`contest-badge ${isWrongSelected ? "is-warn" : ""}`}>
+                                          {isWrongSelected ? "Your choice (incorrect)" : "Your choice"}
+                                        </span>
+                                      )}
+                                      {isCorrect && <span className="contest-badge is-ok">Correct answer</span>}
                                     </span>
                                   </li>
                                 );
@@ -483,19 +610,19 @@ export function ContestResults({ id }: { id: string }) {
                         </div>
                       ) : (
                         <div className="contest-coding-review">
-                          {(question.language || question.submittedAt) && (
+                          {(question.language || question.submittedAt || question.officialSubmissionId || submittedCode) && (
                             <p className="muted">
-                              {question.language ? `Language: ${question.language}` : ""}
-                              {question.language && question.submittedAt ? " · " : ""}
-                              {question.submittedAt ? `Submitted ${contestTime(question.submittedAt)}` : ""}
+                              {question.officialSubmissionId ? "Official submission" : submittedCode ? "Saved editor code" : ""}
+                              {question.language ? `${question.officialSubmissionId || submittedCode ? " · " : ""}Language: ${question.language}` : ""}
+                              {question.submittedAt ? ` · Submitted ${contestTime(question.submittedAt)}` : ""}
                             </p>
                           )}
                           {submittedCode ? (
-                            <pre className="contest-code-snapshot" aria-label={`Submitted code for question ${number}`}>
+                            <pre className="contest-code-snapshot" aria-label={`Written code for question ${number}`}>
                               <code>{submittedCode}</code>
                             </pre>
                           ) : (
-                            <p className="muted">No official coding submission recorded.</p>
+                            <p className="muted">No code written for this question.</p>
                           )}
                         </div>
                       )}
@@ -542,7 +669,13 @@ export function ContestResults({ id }: { id: string }) {
         {leaderboardLoading && !leaderboard && !leaderboardError && (
           <p role="status" className="mt-4">Loading leaderboard…</p>
         )}
-        {leaderboardError && <p role="alert" className="mt-4">{leaderboardError}</p>}
+        {leaderboardError && (
+          isProvisional ? (
+            <p className="muted mt-4">Cohort leaderboard will appear once faculty publish official results.</p>
+          ) : (
+            <p role="alert" className="mt-4">{leaderboardError}</p>
+          )
+        )}
 
         {leaderboard && (
           <div className="mt-4">

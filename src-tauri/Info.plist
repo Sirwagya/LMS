@@ -8,5 +8,9 @@
 	<string>Vedam LMS uses your microphone during proctored coding contests to monitor ambient audio for contest integrity.</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Vedam LMS captures periodic screen snapshots during proctored coding contests to verify that only authorized contest windows are in use.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>macOS requires this permission for Vedam LMS to discover nearby Wi-Fi networks during contest recovery. Vedam LMS does not request your location.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>macOS requires this permission for Vedam LMS to discover nearby Wi-Fi networks during contest recovery. Vedam LMS does not request your location.</string>
 </dict>
 </plist>

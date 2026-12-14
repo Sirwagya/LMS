@@ -3,11 +3,14 @@ import { api, transport } from "../api";
 import { useSession } from "../session";
 import { CodeEditor } from "../coding/CodeEditor";
 import type { Language } from "../coding/types";
+import { ContestWifiRecovery } from "./ContestWifiRecovery";
+import { questionPoints, reportQuestions, type StudentReport } from "./report";
 import { contestTime } from "./types";
 import { useContestAttempt, type Answer, type CodingSubmission, type Question } from "./useContestAttempt";
 import { useContestIntegrity } from "./useContestIntegrity";
 import { useContestLockdown } from "./useContestLockdown";
 import { useContestProctoring } from "./useContestProctoring";
+import { useContestWifiPermission } from "./useContestWifiPermission";
 import { useContestFeatures } from "./useContestsEnabled";
 import "./contestAttempt.css";
 
@@ -71,8 +74,15 @@ export function ContestAttempt({ id }: { id: string }) {
   const [review, setReview] = useState(false);
   const [confirmedWarnings, setConfirmedWarnings] = useState(0);
   const [autoSubmitted, setAutoSubmitted] = useState(false);
+  const [wifiPortalOpen, setWifiPortalOpen] = useState(false);
+  const [confirmingSubmit, setConfirmingSubmit] = useState(false);
   const { integrityEnabled } = useContestFeatures();
-  const { view, answers, dirty, saving, busy, localDurable, error, sizeError, remaining, open, flush, edit, submitCode, submittingCode, codeError } = useContestAttempt(id, user.id);
+  const proctoredDesktop = integrityEnabled && transport.isDesktop;
+  const {
+    view, answers, dirty, saving, busy, localDurable, error, sizeError, remaining, open, flush, edit, clearAnswer,
+    submitCode, submittingCode, codeError, reconnect, serverReachable, checkingConnection,
+  } = useContestAttempt(id, user.id, proctoredDesktop);
+  const wifiPermission = useContestWifiPermission(proctoredDesktop && view?.state === "ready");
   const integrity = useContestIntegrity({
     contestId: id,
     userId: user.id,
@@ -94,7 +104,6 @@ export function ContestAttempt({ id }: { id: string }) {
     ready: view?.state === "ready",
     onProctorEvent: integrity.recordProctorEvent,
   });
-  const proctoredDesktop = integrityEnabled && transport.isDesktop;
   const lockdown = useContestLockdown(
     proctoredDesktop, view?.state === "active",
     Math.max(confirmedWarnings, view?.lockdownWarnings ?? 0),
@@ -104,6 +113,7 @@ export function ContestAttempt({ id }: { id: string }) {
       void proctor.refreshApps();
       void proctor.enterFullscreen();
     },
+    wifiPortalOpen,
   );
   useEffect(() => {
     if (!autoSubmitted || view?.state !== "active" || busy || saving || submittingCode) return;
@@ -124,10 +134,11 @@ export function ContestAttempt({ id }: { id: string }) {
 
   return (
     <section className="contest-session">
-      <a href="#/dashboard" onClick={(event) => {
-        if (view?.state === "active" && lockdown.closing) { event.preventDefault(); return; }
-        if (dirty && !localDurable && !window.confirm("Leave with changes that have not been saved?")) event.preventDefault();
-      }}>← Dashboard</a>
+      {view?.state !== "active" && (
+        <a href="#/dashboard" onClick={(event) => {
+          if (dirty && !localDurable && !window.confirm("Leave with changes that have not been saved?")) event.preventDefault();
+        }}>← Dashboard</a>
+      )}
       <h1>{view?.title ?? "Contest"}</h1>
       {!transport.isDesktop && <p>Open the LMS macOS app to take this contest.</p>}
       {transport.isDesktop && !view && !error && <p role="status">Loading contest…</p>}
@@ -139,7 +150,10 @@ export function ContestAttempt({ id }: { id: string }) {
               if (window.confirm("Replace unsynced edits on this device with the server’s saved answers?")) void open("state", true);
             }}>Reload server answers</button>
           ) : (
-            <button className="btn btn-secondary" disabled={busy || saving} onClick={() => void open("state")}>Reconnect</button>
+            <button className="btn btn-secondary" disabled={busy || saving || checkingConnection} onClick={() => {
+              if (view?.state === "active") reconnect();
+              else void open("state");
+            }}>Reconnect to LMS</button>
           )}
         </div>
       )}
@@ -307,6 +321,33 @@ export function ContestAttempt({ id }: { id: string }) {
                     </button>
                   </div>
                 </div>
+                <div className="contest-proctor-step">
+                  <div className="contest-proctor-step-head">
+                    <div>
+                      <strong>Wi-Fi recovery (optional)</strong>
+                      <p className="muted">macOS uses Location Services permission to list nearby Wi-Fi networks and phone hotspots.</p>
+                      {wifiPermission.permission === "unavailable" && (
+                        <p className="muted">Allow Vedam LMS under System Settings → Privacy &amp; Security → Location Services before starting.</p>
+                      )}
+                      {wifiPermission.error && <p className="contest-proctor-error" role="alert">{wifiPermission.error}</p>}
+                    </div>
+                    <span className={`contest-badge ${wifiPermission.permission === "available" ? "is-ok" : ""}`}>
+                      {wifiPermission.permission === "available" ? "Wi-Fi discovery ready" : "Permission needed"}
+                    </span>
+                  </div>
+                  {wifiPermission.permission !== "available" && (
+                    <div className="contest-proctor-actions">
+                      <button type="button" className="btn btn-secondary" disabled={wifiPermission.requesting} onClick={wifiPermission.request}>
+                        {wifiPermission.requesting ? "Waiting for macOS…" : wifiPermission.permission === "unavailable" ? "Recheck permission" : "Allow Wi-Fi discovery"}
+                      </button>
+                      {wifiPermission.permission === "unavailable" && (
+                        <button type="button" className="btn btn-secondary" onClick={wifiPermission.openSettings}>
+                          Open Location Settings
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </section>
           )}
@@ -316,7 +357,7 @@ export function ContestAttempt({ id }: { id: string }) {
           {view.state === "ready" ? (
             <button
               className="btn btn-primary"
-              disabled={busy || lockdown.busy || (proctoredDesktop && !proctor.allChecksPassed)}
+              disabled={busy || lockdown.busy || wifiPermission.requesting || (proctoredDesktop && !proctor.allChecksPassed)}
               onClick={async () => { if (await lockdown.prepare(true)) await open("start"); }}
             >
               Start contest
@@ -344,6 +385,11 @@ export function ContestAttempt({ id }: { id: string }) {
               : view.finishReason === "expired" ? "The deadline passed and the server submitted your last saved answers." : "Your answers were submitted."}</p>
             {view.submittedAt && <p>Submitted {contestTime(view.submittedAt)} · {Object.keys(view.answers ?? {}).length} answered</p>}
             {view.gradingStatus && <p role="status">{gradingMessage[view.gradingStatus]}</p>}
+            <SubmittedPerformancePreview contestId={id} />
+            <div className="contest-proctor-actions">
+              <a className="btn btn-primary" href={`#/contests/${id}/results`}>Review test</a>
+              <a className="btn btn-secondary" href="#/dashboard">Back to dashboard</a>
+            </div>
             <p className="contest-receipt">Receipt {view.attemptId}</p>
           </div>
           {integrityEnabled && <SubmittedIntegrityPanel contestId={id} />}
@@ -354,27 +400,27 @@ export function ContestAttempt({ id }: { id: string }) {
           <div className="contest-status">
             <span role="timer" aria-label="Time remaining">{timer}</span>
             <span role="status">{remaining === 0 ? "Confirming submission…" : saving ? "Saving…" : dirty ? localDurable ? "Changes saved on this device" : "Changes still unsaved" : "Saved to server"}</span>
-            {proctoredDesktop ? (
-              <div className="contest-status-actions">
-                <div className="contest-proctor-status" aria-label="Proctoring active">
-                  <span className="contest-proctor-rec-dot" aria-hidden="true" />
-                  <span className="contest-proctor-pill-text">
-                    REC · Cam {proctor.cameraChunksUploaded} · Screen {proctor.screenShotsUploaded}
-                  </span>
-                  <ProctorVideoPreview
-                    stream={proctor.mediaStream}
-                    className="contest-proctor-pip"
-                    label="Live facecam preview"
-                  />
-                </div>
-                {proctor.lastUploadError && (
-                  <span className="contest-proctor-upload-warn" title={proctor.lastUploadError}>
-                    Upload warning
-                  </span>
-                )}
-              </div>
-            ) : integrityEnabled ? (
-              <div className="contest-status-actions">
+            <div className="contest-status-actions">
+              {proctoredDesktop ? (
+                <>
+                  <div className="contest-proctor-status" aria-label="Proctoring active">
+                    <span className="contest-proctor-rec-dot" aria-hidden="true" />
+                    <span className="contest-proctor-pill-text">
+                      REC · Cam {proctor.cameraChunksUploaded} · Screen {proctor.screenShotsUploaded}
+                    </span>
+                    <ProctorVideoPreview
+                      stream={proctor.mediaStream}
+                      className="contest-proctor-pip"
+                      label="Live facecam preview"
+                    />
+                  </div>
+                  {proctor.lastUploadError && (
+                    <span className="contest-proctor-upload-warn" title={proctor.lastUploadError}>
+                      Upload warning
+                    </span>
+                  )}
+                </>
+              ) : integrityEnabled ? (
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -382,9 +428,51 @@ export function ContestAttempt({ id }: { id: string }) {
                 >
                   {integrity.isFullscreen ? "Exit fullscreen mode" : "Enter fullscreen mode"}
                 </button>
-              </div>
-            ) : null}
+              ) : null}
+              {confirmingSubmit ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={locked || saving || submittingCode || !!sizeError}
+                    onClick={() => {
+                      setConfirmingSubmit(false);
+                      void flush(true);
+                    }}
+                  >
+                    Confirm submit
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={saving || busy}
+                    onClick={() => setConfirmingSubmit(false)}
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={locked || saving || submittingCode || !!sizeError}
+                  onClick={() => setConfirmingSubmit(true)}
+                >
+                  Submit attempt
+                </button>
+              )}
+            </div>
           </div>
+          {proctoredDesktop && (
+            <ContestWifiRecovery
+              serverReachable={serverReachable}
+              checkingConnection={checkingConnection}
+              reconnect={reconnect}
+              restricted={proctor.lockdownViolation || lockdown.closing || !!lockdown.activeWarning}
+              portalOpen={wifiPortalOpen}
+              onPortalOpenChange={setWifiPortalOpen}
+            />
+          )}
           {sizeError && <p role="alert">{sizeError}</p>}
           {proctoredDesktop && lockdown.warnings > 0 && (
             <div className="contest-banner" role="alert">
@@ -547,34 +635,53 @@ export function ContestAttempt({ id }: { id: string }) {
             <div className="contest-question">
               {review ? (
                 <>
-                  <h2>Review and submit</h2>
+                  <h2>Review answers</h2>
                   <p>{Object.keys(answers).length} of {view.questions?.length} answered. {flags.size} flagged for review.</p>
-                  <p>Submitting ends your attempt.</p>
+                  <p>Use Submit attempt at the top right to finish your contest.</p>
                   {view.officialCoding && <p>{view.codingSubmissions?.length ?? 0} official coding submissions. Only official submissions count for coding.</p>}
-                  <button className="btn btn-primary" disabled={locked || saving || submittingCode || !!sizeError} onClick={() => void flush(true)}>Submit attempt</button>
                 </>
               ) : (
                 <>
                   <h2>Question {selected + 1} · {question.points} pts</h2>
                   <p className="contest-prompt">{question.prompt}</p>
                   {question.kind === "mcq" ? (
-                    <fieldset className="contest-choices" disabled={locked}>
-                      <legend>Choose one answer</legend>
-                      {question.choices?.map((choice, index) => (
-                        <label key={index}>
-                          <input
-                            type="radio"
-                            name={`contest-question-${selected}`}
-                            checked={!!answer && "choice" in answer && answer.choice === index}
-                            onChange={() => {
-                              edit(selected, { choice: index });
-                              integrity.recordMcqSelect(selected, index);
-                            }}
-                          />
-                          {choice}
-                        </label>
-                      ))}
-                    </fieldset>
+                    <div className="contest-mcq-review">
+                      <fieldset className="contest-choices" disabled={locked}>
+                        <legend>Choose one answer</legend>
+                        {question.choices?.map((choice, index) => {
+                          const isChecked = !!answer && "choice" in answer && answer.choice === index;
+                          return (
+                            <label key={index}>
+                              <input
+                                type="radio"
+                                name={`contest-question-${selected}`}
+                                checked={isChecked}
+                                onClick={() => {
+                                  if (isChecked && !locked) clearAnswer(selected);
+                                }}
+                                onChange={() => {
+                                  edit(selected, { choice: index });
+                                  integrity.recordMcqSelect(selected, index);
+                                }}
+                              />
+                              {choice}
+                            </label>
+                          );
+                        })}
+                      </fieldset>
+                      {!!answer && "choice" in answer && (
+                        <div>
+                          <button
+                            type="button"
+                            className="btn btn-secondary"
+                            disabled={locked}
+                            onClick={() => clearAnswer(selected)}
+                          >
+                            Clear selection
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   ) : (
                     <CodingQuestion key={selected} question={question} answer={answer} locked={locked}
                       edit={(next) => {
@@ -605,6 +712,80 @@ export function ContestAttempt({ id }: { id: string }) {
         </>
       )}
     </section>
+  );
+}
+
+function SubmittedPerformancePreview({ contestId }: { contestId: string }) {
+  const [state, setState] = useState<{ loading: boolean; review: StudentReport | null }>({
+    loading: true,
+    review: null,
+  });
+
+  useEffect(() => {
+    let active = true;
+    void api<StudentReport>(`/contests/${contestId}/review`)
+      .then((review) => {
+        if (active) setState({ loading: false, review });
+      })
+      .catch(() => {
+        if (active) setState({ loading: false, review: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, [contestId]);
+
+  if (state.loading) {
+    return <p className="muted" role="status">Checking your results…</p>;
+  }
+  const review = state.review;
+  if (!review || review.status === "withheld") return null;
+  if (review.status === "pending") {
+    return <p className="muted" role="status">Preliminary scores will be available after the contest closes.</p>;
+  }
+
+  const questions = reportQuestions(review);
+  let correct = 0;
+  let wrong = 0;
+  let unanswered = 0;
+  for (const q of questions) {
+    const { earned, possible } = questionPoints(q);
+    if (q.kind === "mcq") {
+      const choice = q.studentChoice ?? q.selectedChoice ?? q.choice;
+      if (typeof choice !== "number") unanswered += 1;
+      else if (q.verdict?.toLowerCase() === "correct" || (possible > 0 && earned >= possible)) correct += 1;
+      else wrong += 1;
+    } else {
+      const v = (q.verdict ?? q.status ?? "").toLowerCase();
+      if (v === "accepted" || (possible > 0 && earned >= possible)) correct += 1;
+      else if (!(q.submittedCode ?? q.source ?? q.code) && (v === "not_submitted" || !v)) unanswered += 1;
+      else wrong += 1;
+    }
+  }
+
+  const pct =
+    review.points !== undefined && review.points !== null && review.possiblePoints > 0
+      ? Math.round((review.points / review.possiblePoints) * 100)
+      : null;
+
+  return (
+    <div className="contest-submitted-performance" aria-label="Test performance">
+      <div className="contest-breakdown-pill">
+        <span className="muted">Score</span>
+        <strong className="contest-tabular">
+          {review.points !== undefined && review.points !== null
+            ? `${review.points} / ${review.possiblePoints}`
+            : `— / ${review.possiblePoints}`}
+          {pct !== null ? ` (${pct}%)` : ""}
+        </strong>
+      </div>
+      <div className="contest-breakdown-pill">
+        <span className="muted">Correct / Wrong / Missed</span>
+        <strong className="contest-tabular">
+          {correct} / {wrong} / {unanswered}
+        </strong>
+      </div>
+    </div>
   );
 }
 

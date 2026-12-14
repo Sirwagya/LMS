@@ -22,6 +22,7 @@ export type ReportQuestion = {
   submittedCode?: string;
   source?: string;
   code?: string;
+  officialSubmissionId?: string;
   submittedAt?: string;
 };
 
@@ -29,8 +30,9 @@ export type StudentReport = {
   assessmentId: string;
   title?: string;
   version: number;
-  status: "published" | "withheld" | string;
+  status: "published" | "withheld" | "provisional" | string;
   publishedAt?: string;
+  reviewStatus?: string;
   reviewNote?: string;
   rank?: number | null;
   totalRanked?: number;

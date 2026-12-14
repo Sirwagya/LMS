@@ -437,6 +437,134 @@ func (r *ContestResultsRepo) GetStudentReport(ctx context.Context, assessmentID,
 	return report, nil
 }
 
+func (r *ContestResultsRepo) GetStudentReview(ctx context.Context, assessmentID, studentID string) (contest.StudentReport, error) {
+	var report contest.StudentReport
+	aid, ok := parseCanonicalUUID(assessmentID)
+	if !ok {
+		return report, errs.ErrNotFound
+	}
+
+	err := r.tx.WithinReadSnapshot(ctx, func(ctx context.Context) error {
+		q := r.tx.Querier(ctx)
+		var title string
+		var questionsJSON, answersJSON, savedJSON []byte
+		var latestVersion int
+		var closed bool
+		var attemptID string
+		var startedAt, submittedAt time.Time
+		var reviewStatus, reviewReason string
+
+		err := q.QueryRow(ctx, `
+			SELECT a.title, a.questions, a.latest_result_version, a.closes_at <= statement_timestamp(),
+			       p.id::text, p.started_at, p.submitted_at, p.answers, p.choice_saved_at,
+			       COALESCE(rv.status, 'clear') AS review_status,
+			       COALESCE(rv.reason, '') AS review_reason
+			FROM assessments a
+			JOIN assessment_roster r ON r.assessment_id = a.id AND r.student_id = $2
+			JOIN assessment_attempts p ON p.assessment_id = a.id AND p.student_id = r.student_id
+			LEFT JOIN assessment_reviews rv ON rv.attempt_id = p.id
+			WHERE a.id = $1::uuid
+			  AND p.submitted_at IS NOT NULL
+		`, aid, studentID).Scan(
+			&title, &questionsJSON, &latestVersion, &closed,
+			&attemptID, &startedAt, &submittedAt, &answersJSON, &savedJSON,
+			&reviewStatus, &reviewReason,
+		)
+		if err != nil {
+			return mapPGError(err)
+		}
+
+		if latestVersion > 0 {
+			released, err := r.GetStudentReport(ctx, aid, studentID)
+			if err == nil {
+				report = released
+				return nil
+			}
+			if !errors.Is(err, errs.ErrNotFound) {
+				return err
+			}
+		}
+
+		input := contest.ReportBuildInput{
+			AssessmentID: aid,
+			Title:        title,
+			AttemptID:    attemptID,
+			PublishedAt:  submittedAt,
+			ReviewStatus: reviewStatus,
+			ReviewNote:   reviewReason,
+		}
+		if reviewStatus == "under_review" || reviewStatus == "confirmed_violation" {
+			input.Withheld = true
+			report = contest.BuildStudentReport(input)
+			return nil
+		}
+		if !closed {
+			// Scores and verdicts can also identify correct choices during a live contest.
+			report = contest.BuildStudentReport(input)
+			report.Status = "pending"
+			return nil
+		}
+
+		var questions []contest.Question
+		if err := json.Unmarshal(questionsJSON, &questions); err != nil {
+			return err
+		}
+		answers := make(map[int]contest.Answer)
+		if len(answersJSON) > 0 {
+			if err := json.Unmarshal(answersJSON, &answers); err != nil {
+				return err
+			}
+		}
+		choiceSavedAt := make(map[int]time.Time)
+		if len(savedJSON) > 0 {
+			if err := json.Unmarshal(savedJSON, &choiceSavedAt); err != nil {
+				return err
+			}
+		}
+
+		rows, err := q.Query(ctx, `
+			SELECT id::text, question_index, language, source, submitted_at, status, COALESCE(verdict, '')
+			FROM assessment_coding_submissions
+			WHERE attempt_id = $1::uuid
+			ORDER BY submitted_at DESC, id ASC
+		`, attemptID)
+		if err != nil {
+			return mapPGError(err)
+		}
+		defer rows.Close()
+
+		details := make([]contest.CodingSubmissionDetail, 0)
+		codingSubs := make([]contest.CodingSubmission, 0)
+		for rows.Next() {
+			var sub contest.CodingSubmissionDetail
+			if err := rows.Scan(&sub.ID, &sub.Question, &sub.Language, &sub.Source, &sub.SubmittedAt, &sub.Status, &sub.Verdict); err != nil {
+				return err
+			}
+			details = append(details, sub)
+			codingSubs = append(codingSubs, contest.CodingSubmission{
+				ID:          sub.ID,
+				Question:    sub.Question,
+				Language:    sub.Language,
+				SubmittedAt: sub.SubmittedAt,
+				Status:      sub.Status,
+			})
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+
+		input.Score = contest.ScoreAttempt(attemptID, startedAt, submittedAt, questions, answers, choiceSavedAt, codingSubs)
+		input.Withheld = input.Score.Status == "needs_review"
+		input.Questions, input.Answers, input.Submissions = questions, answers, details
+		report = contest.BuildStudentReport(input)
+		if !input.Withheld {
+			report.Status = "provisional"
+		}
+		return nil
+	})
+	return report, err
+}
+
 func (r *ContestResultsRepo) GetLeaderboard(ctx context.Context, assessmentID, viewerID string, isStaff bool, page int) (contest.LeaderboardPage, error) {
 	var lb contest.LeaderboardPage
 	aid, ok := parseCanonicalUUID(assessmentID)

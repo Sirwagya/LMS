@@ -1,4 +1,6 @@
 mod commands;
+#[cfg(target_os = "macos")]
+mod contest_wifi;
 pub mod keychain;
 mod proctor;
 
@@ -122,6 +124,10 @@ pub fn run() {
 
             let core_menu = Arc::clone(&core);
             app.on_menu_event(move |_app, event| {
+                #[cfg(target_os = "macos")]
+                if crate::proctor::contest_lockdown_active() {
+                    return;
+                }
                 let hash = match event.id().as_ref() {
                     "nav_dashboard" => Some("#/dashboard"),
                     "nav_overview" => Some("#/overview"),
@@ -165,6 +171,22 @@ pub fn run() {
             lms_proctor_get_fullscreen,
             lms_proctor_capture_screen,
             lms_proctor_open_screen_settings,
+            #[cfg(target_os = "macos")]
+            contest_wifi::lms_contest_wifi_permission,
+            #[cfg(target_os = "macos")]
+            contest_wifi::lms_contest_wifi_open_location_settings,
+            #[cfg(target_os = "macos")]
+            contest_wifi::lms_contest_wifi_scan,
+            #[cfg(target_os = "macos")]
+            contest_wifi::lms_contest_wifi_join,
+            #[cfg(target_os = "macos")]
+            contest_wifi::lms_contest_wifi_check_portal,
+            #[cfg(target_os = "macos")]
+            contest_wifi::lms_contest_wifi_open_portal,
+            #[cfg(target_os = "macos")]
+            contest_wifi::lms_contest_wifi_close_portal,
+            #[cfg(target_os = "macos")]
+            contest_wifi::lms_contest_wifi_portal_focused,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Vedam LMS desktop shell");
