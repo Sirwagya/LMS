@@ -736,10 +736,13 @@ function SubmittedPerformancePreview({ contestId }: { contestId: string }) {
   }, [contestId]);
 
   if (state.loading) {
-    return <p className="muted" role="status">Calculating your immediate performance…</p>;
+    return <p className="muted" role="status">Checking your results…</p>;
   }
   const review = state.review;
   if (!review || review.status === "withheld") return null;
+  if (review.status === "pending") {
+    return <p className="muted" role="status">Preliminary scores will be available after the contest closes.</p>;
+  }
 
   const questions = reportQuestions(review);
   let correct = 0;
@@ -766,7 +769,7 @@ function SubmittedPerformancePreview({ contestId }: { contestId: string }) {
       : null;
 
   return (
-    <div className="contest-submitted-performance" aria-label="Immediate test performance">
+    <div className="contest-submitted-performance" aria-label="Test performance">
       <div className="contest-breakdown-pill">
         <span className="muted">Score</span>
         <strong className="contest-tabular">

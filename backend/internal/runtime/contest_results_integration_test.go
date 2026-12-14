@@ -182,16 +182,27 @@ func TestContestResultsWorkflow(t *testing.T) {
 	requireStatus(t, api, 404, "GET", "/api/contests/"+created.ID+"/report", student.Token, "", nil)
 	requireStatus(t, api, 404, "GET", "/api/contests/"+created.ID+"/leaderboard", student.Token, "", nil)
 
-	// Immediate student review is available right after submission even before results are published,
-	// and never leaks hidden test cases.
 	requireStatus(t, api, 404, "GET", "/api/contests/"+created.ID+"/review", outsideStudent.Token, "", nil)
+	pending := decode[contest.StudentReport](t, requireStatus(t, api, 200, "GET", "/api/v1/contests/"+created.ID+"/review", student.Token, "", nil))
+	if pending.Status != "pending" || pending.AttemptID != attemptIDs[0] || pending.Points != nil ||
+		pending.ElapsedMs != nil || pending.McqPoints != 0 || pending.CodingPoints != 0 || len(pending.Breakdown) != 0 {
+		t.Fatalf("live contest review exposed performance: %#v", pending)
+	}
+	if _, err := api.DB.Exec(t.Context(), "UPDATE assessments SET closes_at=now() - interval '1 second' WHERE id=$1", created.ID); err != nil {
+		t.Fatal(err)
+	}
+	preReleaseHold := decode[contest.StudentReport](t, requireStatus(t, api, 200, "GET", "/api/contests/"+created.ID+"/review", cohort[2].token, "", nil))
+	if preReleaseHold.Status != "withheld" || preReleaseHold.Points != nil || len(preReleaseHold.Breakdown) != 0 {
+		t.Fatalf("provisional review exposed held results: %#v", preReleaseHold)
+	}
+
 	rev0Res := requireStatus(t, api, 200, "GET", "/api/contests/"+created.ID+"/review", student.Token, "", nil)
 	if bytes.Contains(rev0Res.raw, []byte(hiddenSecret)) {
 		t.Fatalf("student review leaked hidden test")
 	}
 	rev0 := decode[contest.StudentReport](t, rev0Res)
 	if rev0.Status != "provisional" || rev0.Points == nil || *rev0.Points != 20 || rev0.PossiblePoints != 20 ||
-		len(rev0.Breakdown) != 2 || rev0.Breakdown[0].CorrectChoice == nil || rev0.Breakdown[0].Explanation == "" ||
+		len(rev0.Breakdown) != 2 || rev0.Breakdown[0].CorrectChoice != nil || rev0.Breakdown[0].Explanation != "" ||
 		rev0.Breakdown[1].Source != "print('sol-0')" {
 		t.Fatalf("unexpected immediate review payload: %#v", rev0)
 	}
@@ -236,6 +247,10 @@ func TestContestResultsWorkflow(t *testing.T) {
 	rep2 := decode[contest.StudentReport](t, requireStatus(t, api, 200, "GET", "/api/contests/"+created.ID+"/report", cohort[2].token, "", nil))
 	if rep2.Status != "withheld" || rep2.Rank != nil || rep2.Points != nil || !strings.Contains(rep2.ReviewNote, "Manual verification pending") {
 		t.Fatalf("unexpected withheld report: %#v", rep2)
+	}
+	review2 := decode[contest.StudentReport](t, requireStatus(t, api, 200, "GET", "/api/contests/"+created.ID+"/review", cohort[2].token, "", nil))
+	if review2.Status != "withheld" || review2.Version != rep2.Version || review2.Points != nil || len(review2.Breakdown) != 0 {
+		t.Fatalf("student review bypassed the withheld release: %#v", review2)
 	}
 
 	// Student 0 report has points=20, rank=1, coding code, and hidden explanation (releaseExplanations=false).

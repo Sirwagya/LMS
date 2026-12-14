@@ -449,12 +449,13 @@ func (r *ContestResultsRepo) GetStudentReview(ctx context.Context, assessmentID,
 		var title string
 		var questionsJSON, answersJSON, savedJSON []byte
 		var latestVersion int
+		var closed bool
 		var attemptID string
 		var startedAt, submittedAt time.Time
 		var reviewStatus, reviewReason string
 
 		err := q.QueryRow(ctx, `
-			SELECT a.title, a.questions, a.latest_result_version,
+			SELECT a.title, a.questions, a.latest_result_version, a.closes_at <= statement_timestamp(),
 			       p.id::text, p.started_at, p.submitted_at, p.answers, p.choice_saved_at,
 			       COALESCE(rv.status, 'clear') AS review_status,
 			       COALESCE(rv.reason, '') AS review_reason
@@ -465,7 +466,7 @@ func (r *ContestResultsRepo) GetStudentReview(ctx context.Context, assessmentID,
 			WHERE a.id = $1::uuid
 			  AND p.submitted_at IS NOT NULL
 		`, aid, studentID).Scan(
-			&title, &questionsJSON, &latestVersion,
+			&title, &questionsJSON, &latestVersion, &closed,
 			&attemptID, &startedAt, &submittedAt, &answersJSON, &savedJSON,
 			&reviewStatus, &reviewReason,
 		)
@@ -474,24 +475,34 @@ func (r *ContestResultsRepo) GetStudentReview(ctx context.Context, assessmentID,
 		}
 
 		if latestVersion > 0 {
-			var reportJSON []byte
-			err := q.QueryRow(ctx, `
-				SELECT report
-				FROM assessment_student_reports
-				WHERE assessment_id = $1::uuid AND version = $2 AND student_id = $3
-			`, aid, latestVersion, studentID).Scan(&reportJSON)
+			released, err := r.GetStudentReport(ctx, aid, studentID)
 			if err == nil {
-				var published contest.StudentReport
-				if err := json.Unmarshal(reportJSON, &published); err != nil {
-					return err
-				}
-				if published.Status == "published" {
-					report = published
-					return nil
-				}
-			} else if !errors.Is(err, pgx.ErrNoRows) {
-				return mapPGError(err)
+				report = released
+				return nil
 			}
+			if !errors.Is(err, errs.ErrNotFound) {
+				return err
+			}
+		}
+
+		input := contest.ReportBuildInput{
+			AssessmentID: aid,
+			Title:        title,
+			AttemptID:    attemptID,
+			PublishedAt:  submittedAt,
+			ReviewStatus: reviewStatus,
+			ReviewNote:   reviewReason,
+		}
+		if reviewStatus == "under_review" || reviewStatus == "confirmed_violation" {
+			input.Withheld = true
+			report = contest.BuildStudentReport(input)
+			return nil
+		}
+		if !closed {
+			// Scores and verdicts can also identify correct choices during a live contest.
+			report = contest.BuildStudentReport(input)
+			report.Status = "pending"
+			return nil
 		}
 
 		var questions []contest.Question
@@ -542,23 +553,13 @@ func (r *ContestResultsRepo) GetStudentReview(ctx context.Context, assessmentID,
 			return err
 		}
 
-		fresh := contest.ScoreAttempt(attemptID, startedAt, submittedAt, questions, answers, choiceSavedAt, codingSubs)
-		report = contest.BuildStudentReport(contest.ReportBuildInput{
-			AssessmentID:        aid,
-			Title:               title,
-			Version:             0,
-			AttemptID:           attemptID,
-			PublishedAt:         submittedAt,
-			ReleaseExplanations: true,
-			Withheld:            false,
-			ReviewStatus:        reviewStatus,
-			ReviewNote:          reviewReason,
-			Questions:           questions,
-			Answers:             answers,
-			Score:               fresh,
-			Submissions:         details,
-		})
-		report.Status = "provisional"
+		input.Score = contest.ScoreAttempt(attemptID, startedAt, submittedAt, questions, answers, choiceSavedAt, codingSubs)
+		input.Withheld = input.Score.Status == "needs_review"
+		input.Questions, input.Answers, input.Submissions = questions, answers, details
+		report = contest.BuildStudentReport(input)
+		if !input.Withheld {
+			report.Status = "provisional"
+		}
 		return nil
 	})
 	return report, err

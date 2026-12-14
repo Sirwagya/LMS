@@ -324,6 +324,7 @@ export function ContestResults({ id }: { id: string }) {
   });
   const isWithheld = report?.status === "withheld";
   const isProvisional = report?.status === "provisional";
+  const isPending = report?.status === "pending";
 
   return (
     <section className="screen contest-results-screen">
@@ -334,14 +335,16 @@ export function ContestResults({ id }: { id: string }) {
       </div>
 
       <PageHeader
-        eyebrow={isProvisional ? "Immediate test review" : "Contest results"}
+        eyebrow={isProvisional ? "Preliminary test review" : "Contest results"}
         title={report?.title ?? "Contest report"}
         description={
-          isProvisional
-            ? "Preliminary review · Official leaderboard will appear once faculty publish results."
-            : report?.publishedAt
-              ? `Published ${contestTime(report.publishedAt)} · Release v${report.version}`
-              : "Review your graded report, question breakdown, and cohort ranking."
+          isPending
+            ? "Your submission was recorded. Preliminary scores will be available after the contest closes."
+            : isProvisional
+              ? "The official leaderboard will appear once faculty publish results."
+              : report?.version && report.publishedAt
+                ? `Published ${contestTime(report.publishedAt)} · Release v${report.version}`
+                : "Review your graded report, question breakdown, and cohort ranking."
         }
         actions={
           <a className="btn btn-secondary" href={`#/contests/${id}`}>
@@ -398,16 +401,16 @@ export function ContestResults({ id }: { id: string }) {
         </section>
       )}
 
-      {report && !isWithheld && (
+      {report && !isWithheld && !isPending && (
         <>
           <section className="panel panel-padding" aria-label="Score summary">
             <SectionHeader
               title="Your performance"
-              detail={isProvisional ? "Immediate analytics based on submitted answers" : undefined}
+              detail={isProvisional ? "Preliminary scores based on submitted answers" : undefined}
             />
             {isProvisional && (
               <div className="contest-appeal-meta">
-                <Badge tone="neutral">Immediate review</Badge>
+                <Badge tone="neutral">Preliminary review</Badge>
                 {report.reviewStatus && report.reviewStatus !== "clear" && (
                   <Badge tone="warning">Proctoring {report.reviewStatus.replace("_", " ")}</Badge>
                 )}
