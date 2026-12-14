@@ -124,6 +124,10 @@ pub fn run() {
 
             let core_menu = Arc::clone(&core);
             app.on_menu_event(move |_app, event| {
+                #[cfg(target_os = "macos")]
+                if crate::proctor::contest_lockdown_active() {
+                    return;
+                }
                 let hash = match event.id().as_ref() {
                     "nav_dashboard" => Some("#/dashboard"),
                     "nav_overview" => Some("#/overview"),

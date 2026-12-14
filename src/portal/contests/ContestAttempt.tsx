@@ -74,6 +74,7 @@ export function ContestAttempt({ id }: { id: string }) {
   const [confirmedWarnings, setConfirmedWarnings] = useState(0);
   const [autoSubmitted, setAutoSubmitted] = useState(false);
   const [wifiPortalOpen, setWifiPortalOpen] = useState(false);
+  const [confirmingSubmit, setConfirmingSubmit] = useState(false);
   const { integrityEnabled } = useContestFeatures();
   const proctoredDesktop = integrityEnabled && transport.isDesktop;
   const {
@@ -132,10 +133,11 @@ export function ContestAttempt({ id }: { id: string }) {
 
   return (
     <section className="contest-session">
-      <a href="#/dashboard" onClick={(event) => {
-        if (view?.state === "active" && lockdown.closing) { event.preventDefault(); return; }
-        if (dirty && !localDurable && !window.confirm("Leave with changes that have not been saved?")) event.preventDefault();
-      }}>← Dashboard</a>
+      {view?.state !== "active" && (
+        <a href="#/dashboard" onClick={(event) => {
+          if (dirty && !localDurable && !window.confirm("Leave with changes that have not been saved?")) event.preventDefault();
+        }}>← Dashboard</a>
+      )}
       <h1>{view?.title ?? "Contest"}</h1>
       {!transport.isDesktop && <p>Open the LMS macOS app to take this contest.</p>}
       {transport.isDesktop && !view && !error && <p role="status">Loading contest…</p>}
@@ -392,27 +394,27 @@ export function ContestAttempt({ id }: { id: string }) {
           <div className="contest-status">
             <span role="timer" aria-label="Time remaining">{timer}</span>
             <span role="status">{remaining === 0 ? "Confirming submission…" : saving ? "Saving…" : dirty ? localDurable ? "Changes saved on this device" : "Changes still unsaved" : "Saved to server"}</span>
-            {proctoredDesktop ? (
-              <div className="contest-status-actions">
-                <div className="contest-proctor-status" aria-label="Proctoring active">
-                  <span className="contest-proctor-rec-dot" aria-hidden="true" />
-                  <span className="contest-proctor-pill-text">
-                    REC · Cam {proctor.cameraChunksUploaded} · Screen {proctor.screenShotsUploaded}
-                  </span>
-                  <ProctorVideoPreview
-                    stream={proctor.mediaStream}
-                    className="contest-proctor-pip"
-                    label="Live facecam preview"
-                  />
-                </div>
-                {proctor.lastUploadError && (
-                  <span className="contest-proctor-upload-warn" title={proctor.lastUploadError}>
-                    Upload warning
-                  </span>
-                )}
-              </div>
-            ) : integrityEnabled ? (
-              <div className="contest-status-actions">
+            <div className="contest-status-actions">
+              {proctoredDesktop ? (
+                <>
+                  <div className="contest-proctor-status" aria-label="Proctoring active">
+                    <span className="contest-proctor-rec-dot" aria-hidden="true" />
+                    <span className="contest-proctor-pill-text">
+                      REC · Cam {proctor.cameraChunksUploaded} · Screen {proctor.screenShotsUploaded}
+                    </span>
+                    <ProctorVideoPreview
+                      stream={proctor.mediaStream}
+                      className="contest-proctor-pip"
+                      label="Live facecam preview"
+                    />
+                  </div>
+                  {proctor.lastUploadError && (
+                    <span className="contest-proctor-upload-warn" title={proctor.lastUploadError}>
+                      Upload warning
+                    </span>
+                  )}
+                </>
+              ) : integrityEnabled ? (
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -420,8 +422,40 @@ export function ContestAttempt({ id }: { id: string }) {
                 >
                   {integrity.isFullscreen ? "Exit fullscreen mode" : "Enter fullscreen mode"}
                 </button>
-              </div>
-            ) : null}
+              ) : null}
+              {confirmingSubmit ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={locked || saving || submittingCode || !!sizeError}
+                    onClick={() => {
+                      setConfirmingSubmit(false);
+                      void flush(true);
+                    }}
+                  >
+                    Confirm submit
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={saving || busy}
+                    onClick={() => setConfirmingSubmit(false)}
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={locked || saving || submittingCode || !!sizeError}
+                  onClick={() => setConfirmingSubmit(true)}
+                >
+                  Submit attempt
+                </button>
+              )}
+            </div>
           </div>
           {proctoredDesktop && (
             <ContestWifiRecovery
@@ -595,11 +629,10 @@ export function ContestAttempt({ id }: { id: string }) {
             <div className="contest-question">
               {review ? (
                 <>
-                  <h2>Review and submit</h2>
+                  <h2>Review answers</h2>
                   <p>{Object.keys(answers).length} of {view.questions?.length} answered. {flags.size} flagged for review.</p>
-                  <p>Submitting ends your attempt.</p>
+                  <p>Use Submit attempt at the top right to finish your contest.</p>
                   {view.officialCoding && <p>{view.codingSubmissions?.length ?? 0} official coding submissions. Only official submissions count for coding.</p>}
-                  <button className="btn btn-primary" disabled={locked || saving || submittingCode || !!sizeError} onClick={() => void flush(true)}>Submit attempt</button>
                 </>
               ) : (
                 <>
