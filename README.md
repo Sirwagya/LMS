@@ -1,11 +1,12 @@
 # Vedam LMS
 
-Vedam LMS is a local, full-stack learning management system with separate student and staff experiences. It combines a React web interface, a Go API, PostgreSQL persistence, Redis services, Rust coding tools, and an optional macOS Tauri desktop shell.
+Vedam LMS is a learning management system with separate student and staff experiences. It combines a React web interface, a Go API, PostgreSQL persistence, Redis services, Rust coding tools, and a macOS desktop app built with Tauri.
 
-The project is designed for local demos and development. It does not provide real payments, email delivery, institutional identity integration, or production-grade remote code execution.
+The hosted desktop beta is available for testing. The local setup supports demos and development, including simulated payments.
 
 ## Contents
 
+- [Download the macOS Beta](#download-the-macos-beta)
 - [What You Can Do](#what-you-can-do)
 - [System Overview](#system-overview)
 - [Technology Stack](#technology-stack)
@@ -21,6 +22,18 @@ The project is designed for local demos and development. It does not provide rea
 - [Testing](#testing)
 - [Documentation](#documentation)
 - [Safety and Scope](#safety-and-scope)
+
+## Download the macOS Beta
+
+Vedam LMS **0.1.0 Beta 1** supports Apple silicon and Intel Macs running macOS 13 or later. The installer connects to the hosted LMS API. You need an internet connection and a test account to sign in.
+
+1. [Download the macOS installer](https://github.com/Sirwagya/LMS/releases/download/v0.1.0-beta.1/Vedam-LMS-0.1.0-beta.1-macos-universal.dmg).
+2. Open the disk image and drag **Vedam LMS** into **Applications**.
+3. Open **Vedam LMS** from **Applications** and sign in with your test account.
+
+The beta is unnotarized. If macOS blocks the first launch, use **Open Anyway** in **System Settings → Privacy & Security** after attempting to open the app. [Apple’s first-launch instructions](https://support.apple.com/en-us/102445)
+
+See the [release notes and SHA-256 checksum](https://github.com/Sirwagya/LMS/releases/tag/v0.1.0-beta.1). If you find a bug, [open an issue](https://github.com/Sirwagya/LMS/issues/new) with your macOS version, Mac processor, and steps to reproduce it.
 
 ## What You Can Do
 
@@ -354,9 +367,9 @@ The macOS Tauri app reuses the React frontend and provides native Keychain stora
 npm run desktop:dev
 ```
 
-The desktop app requires macOS and the same local infrastructure as the web app. Switching accounts revokes the active bearer session. Proctored contest lockdown is available only in this app; it exposes fullscreen, focus, running-app, and screen-capture commands to the contest attempt UI.
+The desktop app uses the hosted API by default. Switching accounts revokes the active bearer session. Proctored contest lockdown is available only in this app. It exposes fullscreen, focus, running-app, and screen-capture commands to the contest attempt UI.
 
-Set `LMS_API_URL=https://your-deployment.example.com` to connect the desktop app to a deployed backend instead of the local API; see [Backend deployment](docs/DEPLOYMENT.md).
+Set `LMS_API_URL=http://127.0.0.1:3001` to use the local API, or set it to the HTTPS origin of your own deployment. [Backend deployment](docs/DEPLOYMENT.md)
 
 ## Continuous Integration
 
