@@ -25,15 +25,15 @@ The hosted desktop beta is available for testing. The local setup supports demos
 
 ## Download the macOS Beta
 
-Vedam LMS **0.1.0 Beta 1** supports Apple silicon and Intel Macs running macOS 13 or later. The installer connects to the hosted LMS API. You need an internet connection and a test account to sign in.
+Vedam LMS **0.1.1 Beta 1** supports Apple silicon and Intel Macs running macOS 13 or later. The installer connects to the hosted LMS API. You need an internet connection and a test account to sign in.
 
-1. [Download the macOS installer](https://github.com/Sirwagya/LMS/releases/download/v0.1.0-beta.1/Vedam-LMS-0.1.0-beta.1-macos-universal.dmg).
+1. [Download the macOS installer](https://github.com/Sirwagya/LMS/releases/download/v0.1.1-beta.1/Vedam-LMS-0.1.1-beta.1-macos-universal.dmg).
 2. Open the disk image and drag **Vedam LMS** into **Applications**.
 3. Open **Vedam LMS** from **Applications** and sign in with your test account.
 
 The beta is unnotarized. If macOS blocks the first launch, use **Open Anyway** in **System Settings → Privacy & Security** after attempting to open the app. [Apple’s first-launch instructions](https://support.apple.com/en-us/102445)
 
-See the [release notes and SHA-256 checksum](https://github.com/Sirwagya/LMS/releases/tag/v0.1.0-beta.1). If you find a bug, [open an issue](https://github.com/Sirwagya/LMS/issues/new) with your macOS version, Mac processor, and steps to reproduce it.
+See the [release notes and SHA-256 checksum](https://github.com/Sirwagya/LMS/releases/tag/v0.1.1-beta.1). If you find a bug, [open an issue](https://github.com/Sirwagya/LMS/issues/new) with your macOS version, Mac processor, and steps to reproduce it.
 
 ## What You Can Do
 
