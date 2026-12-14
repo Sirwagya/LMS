@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Analytics } from "@vercel/analytics/react";
 import App from "../App";
 import { hydrateAcademic } from "../data/lmsData";
 import { api, transport, type SyncStatus } from "./api";
@@ -164,111 +165,120 @@ export default function Portal() {
   }
   if (loading)
     return (
-      <main className="auth-shell">
-        <div className="desktop-drag-strip" data-tauri-drag-region />
-        <h1>Opening your workspace…</h1>
-      </main>
+      <>
+        <main className="auth-shell">
+          <div className="desktop-drag-strip" data-tauri-drag-region />
+          <h1>Opening your workspace…</h1>
+        </main>
+        <Analytics />
+      </>
     );
   if (!data)
     return (
-      <main className="auth-shell">
-        <div className="desktop-drag-strip" data-tauri-drag-region />
-        <div className="auth-intro">
-          <span className="eyebrow">VEDAM · LOCAL LMS</span>
-          <h1>
-            A place to learn.
-            <br />
-            Room to grow.
-          </h1>
-          <p>Your courses, assignments and academic life, together.</p>
-        </div>
-        <section className="panel panel-padding auth-card">
-          <h2>
-            {mode === "login" ? "Welcome back" : "Create a student account"}
-          </h2>
-          <p className="muted">
-            Students and staff sign in here. Your role opens the right
-            workspace.
-          </p>
-          <form className="portal-form" onSubmit={submit}>
-            {mode === "register" && (
+      <>
+        <main className="auth-shell">
+          <div className="desktop-drag-strip" data-tauri-drag-region />
+          <div className="auth-intro">
+            <span className="eyebrow">VEDAM · LOCAL LMS</span>
+            <h1>
+              A place to learn.
+              <br />
+              Room to grow.
+            </h1>
+            <p>Your courses, assignments and academic life, together.</p>
+          </div>
+          <section className="panel panel-padding auth-card">
+            <h2>
+              {mode === "login" ? "Welcome back" : "Create a student account"}
+            </h2>
+            <p className="muted">
+              Students and staff sign in here. Your role opens the right
+              workspace.
+            </p>
+            <form className="portal-form" onSubmit={submit}>
+              {mode === "register" && (
+                <label>
+                  Full name
+                  <input
+                    name="name"
+                    autoComplete="name"
+                    required
+                    maxLength={100}
+                  />
+                </label>
+              )}
               <label>
-                Full name
+                Email
                 <input
-                  name="name"
-                  autoComplete="name"
+                  name="email"
+                  type="email"
+                  autoComplete="username"
                   required
-                  maxLength={100}
                 />
               </label>
-            )}
-            <label>
-              Email
-              <input
-                name="email"
-                type="email"
-                autoComplete="username"
-                required
-              />
-            </label>
-            <label>
-              Password
-              <input
-                name="password"
-                type="password"
-                autoComplete={
-                  mode === "login" ? "current-password" : "new-password"
-                }
-                minLength={10}
-                maxLength={128}
-                required
-              />
-            </label>
-            {error && (
-              <p role="alert" className="inline-note">
-                {error}
-              </p>
-            )}
-            <button className="btn btn-primary" disabled={busy}>
-              {busy
-                ? "Please wait…"
-                : mode === "login"
-                  ? "Sign in"
-                  : "Create account"}
+              <label>
+                Password
+                <input
+                  name="password"
+                  type="password"
+                  autoComplete={
+                    mode === "login" ? "current-password" : "new-password"
+                  }
+                  minLength={10}
+                  maxLength={128}
+                  required
+                />
+              </label>
+              {error && (
+                <p role="alert" className="inline-note">
+                  {error}
+                </p>
+              )}
+              <button className="btn btn-primary" disabled={busy}>
+                {busy
+                  ? "Please wait…"
+                  : mode === "login"
+                    ? "Sign in"
+                    : "Create account"}
+              </button>
+            </form>
+            <button
+              className="text-link"
+              onClick={() => {
+                setMode(mode === "login" ? "register" : "login");
+                setError("");
+              }}
+            >
+              {mode === "login"
+                ? "New student? Create account"
+                : "Already registered? Sign in"}
             </button>
-          </form>
-          <button
-            className="text-link"
-            onClick={() => {
-              setMode(mode === "login" ? "register" : "login");
-              setError("");
-            }}
-          >
-            {mode === "login"
-              ? "New student? Create account"
-              : "Already registered? Sign in"}
-          </button>
-        </section>
-      </main>
+          </section>
+        </main>
+        <Analytics />
+      </>
     );
   return (
-    <SessionContext.Provider
-      value={{
-        user: data.user,
-        submissions: data.submissions,
-        progress: data.progress,
-        refresh,
-        logout: async () => {
-          await api("/logout", "POST", {});
-          setData(null);
-        },
-      }}
-    >
-      {data.user.role === "student" ? (
-        <App key={data.user.id} />
-      ) : (
-        <StaffPortal key={data.user.id} />
-      )}
-    </SessionContext.Provider>
+    <>
+      <SessionContext.Provider
+        value={{
+          user: data.user,
+          submissions: data.submissions,
+          progress: data.progress,
+          refresh,
+          logout: async () => {
+            await api("/logout", "POST", {});
+            setData(null);
+          },
+        }}
+      >
+        {data.user.role === "student" ? (
+          <App key={data.user.id} />
+        ) : (
+          <StaffPortal key={data.user.id} />
+        )}
+      </SessionContext.Provider>
+      <Analytics />
+    </>
   );
 }
